@@ -73,3 +73,34 @@ def test_daily_question_limit(client, monkeypatch):
     codes = [client.post("/api/v1/ask", json={"question": "Bank rate?"}).status_code
              for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+@pytest.mark.parametrize(
+    ("question", "general"),
+    [
+        ("What is the latest news from Ethiopia today?", True),
+        ("What’s happening today?", True),
+        ("የዛሬ ዋና ዋና ዜናዎች ምንድን ናቸው?", True),
+        ("ዛሬ ምን አዲስ ነገር አለ?", True),
+        ("What is the latest news about coffee?", False),
+        ("Who won the World Cup in 2030?", False),
+        ("What is it about?", False),
+        ("ስለ ብሔራዊ ባንክ አዲስ ዜና አለ?", False),
+    ],
+)
+def test_only_questions_without_a_subject_are_general(question, general):
+    assert ask.asks_for_the_news(question) is general
+
+
+def test_the_latest_news_starts_with_what_most_outlets_carried(monkeypatch, add_item, stories, db):
+    add_item("Fortune", "Coffee exports reach a record high this season")
+    add_item("Fana", STORY)
+    add_item("EBC", "An old story", at="2026-01-01T00:00:00+00:00")
+    stories()
+    assert [r["title"] for r in ask.main_stories()] == [
+        STORY, "Coffee exports reach a record high this season"]
+    out, calls = run(monkeypatch, DRAFT, question="What is the latest news?")
+    assert out["status"] == "answered" and calls == ["ask", "faithfulness"]
+    with db() as conn:
+        conn.execute("UPDATE stories SET hidden = true")
+    assert run(monkeypatch, DRAFT, question="What is the latest news?")[0]["status"] == "declined"
