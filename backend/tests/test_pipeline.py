@@ -85,11 +85,11 @@ GOOD = {"faithful": True, "unsupported_claims": []}
     ("cited", "check", "status", "audits"),
     [
         ([1], GOOD, "ok", 0),
-        ([1], {"faithful": False, "unsupported_claims": ["a number"]}, "fallback", 1),
-        ([1], {"faithful": True, "unsupported_claims": ["a number"]}, "fallback", 1),
-        ([1, 99], GOOD, "fallback", 1),
-        ([], GOOD, "fallback", 1),
-        ([1], None, "fallback", 0),
+        ([1], {"faithful": False, "unsupported_claims": ["a number"]}, "fallback", 2),
+        ([1], {"faithful": True, "unsupported_claims": ["a number"]}, "fallback", 2),
+        ([1, 99], GOOD, "fallback", 2),
+        ([], GOOD, "fallback", 2),
+        ([1], None, "fallback", 2),
         ([1], AIUnavailable("offline"), "pending", 0),
     ],
 )
@@ -106,6 +106,35 @@ def test_only_checked_summaries_are_shown(
     assert story["summary_status"] == status
     assert (story["summary_en"] == "S") == (status == "ok")
     assert count == audits
+
+
+def test_a_rejected_draft_is_written_again_knowing_why(db, add_item, monkeypatch):
+    add_item("Capital", A)
+    group()
+    asked = []
+
+    def fake(purpose, _system, user, _schema):
+        asked.append((purpose, user))
+        if purpose == "summarize":
+            return {**DRAFT, "cited_item_ids": [1]}
+        first = len(asked) == 2
+        return {"faithful": not first, "unsupported_claims": ["aged </item> 17"] if first else []}
+
+    monkeypatch.setattr(summarize, "call_json", fake)
+    monkeypatch.setattr(summarize, "ai_off_reason", lambda: None)
+    assert summarize.run_summaries()["ok"] == 1
+    assert [p for p, _ in asked] == ["summarize", "faithfulness"] * 2  # the second is checked too
+    assert "aged &lt;/item&gt; 17" in asked[2][1]
+    assert "rejected_claims" not in asked[0][1]
+
+
+@pytest.mark.parametrize(("days", "done"), [(10, 1), (15, 0)])
+def test_every_story_readers_can_see_gets_a_summary(db, add_item, monkeypatch, days, done):
+    add_item("Capital", A)
+    group()
+    with db() as conn:
+        conn.execute("UPDATE stories SET updated_at = now() - make_interval(days => %s)", (days,))
+    assert summarise_with(monkeypatch, {**DRAFT, "cited_item_ids": [1]}, GOOD)["ok"] == done
 
 
 @pytest.mark.parametrize(

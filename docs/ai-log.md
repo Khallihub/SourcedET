@@ -74,3 +74,8 @@ was right: new accounts use another API (v2, `api.chapa.global`). Tests against 
 that the code agrees with our own idea of the service. A real test key then opened a real test checkout.
 The first two real test payments showed one more gap: Chapa adds its 2.5% fee, so 199 birr arrived as
 203.98 and our exact-amount check refused both. It now accepts the price or more, never less.
+
+**Why some stories had no summary (24 Dec).** We read the checker's objections on 8 stories that showed only
+a headline. Most were right: an invented 17-year-old, a wrong Ethiopian-to-Gregorian date, a campaign
+"launched" that no report said was launched. So the check stays as strict. The writer now gets the
+objections and one more try, which must pass every check again.

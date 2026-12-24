@@ -48,11 +48,12 @@ def _work_left() -> bool:
             """SELECT EXISTS (SELECT 1 FROM items i WHERE NOT EXISTS
                               (SELECT 1 FROM story_items si WHERE si.item_id = i.id))
                    OR (%s AND EXISTS (SELECT 1 FROM stories WHERE summary_status = 'pending'
-                              AND NOT hidden AND updated_at > now() - interval '3 days'))
+                              AND NOT hidden
+                              AND updated_at > now() - make_interval(days => %s)))
                    OR (%s AND EXISTS (SELECT 1 FROM stories WHERE views_status = 'pending'
                               AND summary_status = 'ok' AND search_en IS NOT NULL
                               AND is_news AND NOT hidden)) AS yes""",
-            (s.summaries_per_cycle > 0, s.show_views),
+            (s.summaries_per_cycle > 0, s.story_max_age_days, s.show_views),
         ).fetchone()["yes"]
 
 
