@@ -1,0 +1,18 @@
+# Source registry — owned by Role 1.
+# Public pages only (no login). Every feed below was tested on Thu 24 Dec 2026.
+# `publisher` groups feeds of the same outlet: duplicates are removed inside a publisher,
+# and grouping only links stories across different publishers.
+# Do NOT add t.me/shegamediaet: its only post redirects readers to an unknown bot.
+
+sources:
+  - {id: tg-fana, publisher: Fana, name: Fana, type: telegram, url: fanatelevision, lang: am}
+  - {id: tg-ebc, publisher: EBC, name: EBC, type: telegram, url: EBCNEWSNOW, lang: am}
+  - {id: tg-tikvah, publisher: Tikvah Ethiopia, name: Tikvah Ethiopia, type: telegram, url: tikvahethiopia, lang: am}
+  - {id: tg-reporter, publisher: The Reporter, name: The Reporter, type: telegram, url: thereporterethiopia, lang: en}
+  - {id: tg-addis-standard, publisher: Addis Standard, name: Addis Standard, type: telegram, url: addisstandardeng, lang: en}
+  - {id: tg-fortune, publisher: Addis Fortune, name: Addis Fortune, type: telegram, url: AddisFortune, lang: en}
+  - {id: rss-fortune, publisher: Addis Fortune, name: Addis Fortune, type: rss, url: "https://addisfortune.news/feed/", lang: en}
+  - {id: tg-capital, publisher: Capital, name: Capital, type: telegram, url: capitalethiopia, lang: en}
+  - {id: rss-capital, publisher: Capital, name: Capital, type: rss, url: "https://www.capitalethiopia.com/feed/", lang: en}
+  - {id: tg-shega, publisher: Shega, name: Shega, type: telegram, url: shegahq, lang: en}  # confirm with a Shega mentor
+  - {id: tg-nbe, publisher: National Bank of Ethiopia, name: National Bank of Ethiopia, type: telegram, url: NBEthiopia, lang: en}
