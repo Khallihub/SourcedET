@@ -18,23 +18,24 @@ class FakeChapa:
         assert request.headers["Authorization"] == f"Bearer {get_settings().chapa_secret_key}"
         if self.down:
             raise httpx.ConnectError("down")
-        if request.url.path.endswith("/initialize"):
+        if request.url.path.endswith("/hosted"):
             self.started.append(json.loads(request.content))
+            assert request.headers["Idempotency-Key"] == self.started[-1]["merchant_reference"]
             return httpx.Response(200, json={
-                "status": "success", "data": {"checkout_url": "https://checkout.chapa.co/x"}})
+                "status": "success", "data": {"checkout_url": "https://checkout.chapa.global/x"}})
         self.verified += 1
         if self.paid is None:
             return httpx.Response(404, json={"status": "failed", "data": None})
-        ref = request.url.path.rsplit("/", 1)[-1]
+        ref = request.url.path.split("/")[-2]
         return httpx.Response(200, json={"status": "success", "data": {
-            "status": "success", "amount": 199, "currency": "ETB", "mode": "test",
-            "tx_ref": ref, "reference": "AB12", **self.paid}})
+            "status": "SUCCESS", "amount": 19900, "currency": "ETB",
+            "merchant_reference": ref, "chapa_reference": "AB12", **self.paid}})
 
 
 @pytest.fixture
 def chapa(abebe, monkeypatch):  # noqa: F811
     fake = FakeChapa()
-    monkeypatch.setattr(get_settings(), "chapa_secret_key", "CHASECK_TEST-abc")
+    monkeypatch.setattr(get_settings(), "chapa_secret_key", "CHAPA_TEST_PRIV_abc")
     monkeypatch.setattr(payments, "http_client", lambda: httpx.Client(
         transport=httpx.MockTransport(fake),
         headers={"Authorization": f"Bearer {get_settings().chapa_secret_key}"}))
@@ -44,7 +45,7 @@ def chapa(abebe, monkeypatch):  # noqa: F811
 
 def pay(client) -> str:
     assert client.post(f"{V1}/me/plus/checkout").json() == {
-        "checkout_url": "https://checkout.chapa.co/x"}
+        "checkout_url": "https://checkout.chapa.global/x"}
     with payments.session() as conn:
         return conn.execute(
             "SELECT tx_ref FROM payments ORDER BY created_at DESC").fetchone()["tx_ref"]
@@ -60,13 +61,14 @@ def days_left(db) -> int:
 def test_paying_gives_plus_once_however_often_chapa_tells_us(abebe, chapa, db):  # noqa: F811
     ref = pay(abebe)
     sent = chapa.started[0]
-    assert (sent["amount"], sent["currency"], sent["tx_ref"]) == ("199", "ETB", ref)
-    assert not {"email", "first_name", "phone_number"} & sent.keys()
+    assert (sent["amount"], sent["currency"], sent["merchant_reference"]) == (19900, "ETB", ref)
+    assert len(ref) <= 20  # Chapa refuses longer ones
+    assert not {"customer", "email", "phone_number"} & sent.keys()
     assert abebe.post(f"{V1}/me/plus/check").json()["plan"] == "free"  # opened, not paid
     chapa.paid = {}
     for _ in range(2):
-        assert abebe.post(f"{V1}/payments/chapa", json={"tx_ref": ref}).status_code == 200
-        assert abebe.get(f"{V1}/payments/chapa", params={"trx_ref": ref}).status_code == 200
+        sent = abebe.post(f"{V1}/payments/chapa", json={"merchant_reference": ref})
+        assert sent.status_code == 200
     assert abebe.get(f"{V1}/me").json()["plan"] == "plus"
     assert days_left(db) == 30
     assert abebe.post(f"{V1}/me/plus/checkout").status_code == 409
@@ -81,18 +83,19 @@ def test_the_app_can_check_by_itself_when_no_message_came(abebe, chapa):  # noqa
 
 
 @pytest.mark.parametrize("wrong", [
-    {"amount": 1}, {"amount": None}, {"currency": "USD"}, {"tx_ref": "other"}, {"mode": "live"},
-    {"mode": None}, {"status": "pending"}, {"status": "failed/cancelled"}])
+    {"amount": 199}, {"amount": None}, {"currency": "USD"}, {"merchant_reference": "other"},
+    {"status": "PENDING"}, {"status": "FAILED"}, {"status": "CANCELLED"}, {"status": "INCOMPLETE"}])
 def test_a_payment_that_does_not_match_gives_nothing(abebe, chapa, wrong):  # noqa: F811
     ref = pay(abebe)
     chapa.paid = wrong
-    abebe.post(f"{V1}/payments/chapa", json={"tx_ref": ref, "status": "success"})
+    abebe.post(f"{V1}/payments/chapa", json={"merchant_reference": ref, "status": "success"})
     assert abebe.get(f"{V1}/me").json()["plan"] == "free"
 
 
 def test_a_made_up_message_does_not_even_reach_chapa(abebe, chapa):  # noqa: F811
     chapa.paid = {}
-    for body in ({"tx_ref": "zena-guess", "status": "success"}, {"tx_ref": ["x"]}, {}):
+    guess = {"merchant_reference": "zpguess", "status": "success"}
+    for body in (guess, {"merchant_reference": ["x"]}, {}):
         assert abebe.post(f"{V1}/payments/chapa", json=body).status_code == 200
     assert chapa.verified == 0
     assert abebe.get(f"{V1}/me").json()["plan"] == "free"
@@ -102,9 +105,9 @@ def test_chapa_down_is_reported_and_tried_again(abebe, chapa):  # noqa: F811
     ref = pay(abebe)
     chapa.down = True
     assert abebe.post(f"{V1}/me/plus/checkout").status_code == 502
-    assert abebe.post(f"{V1}/payments/chapa", json={"tx_ref": ref}).status_code == 503
+    assert abebe.post(f"{V1}/payments/chapa", json={"merchant_reference": ref}).status_code == 503
     chapa.down, chapa.paid = False, {}
-    assert abebe.post(f"{V1}/payments/chapa", json={"tx_ref": ref}).status_code == 200
+    assert abebe.post(f"{V1}/payments/chapa", json={"merchant_reference": ref}).status_code == 200
     assert abebe.get(f"{V1}/me").json()["plan"] == "plus"
 
 
@@ -129,11 +132,20 @@ def test_off_without_a_key_a_price_or_a_decision_to_go_live(abebe, chapa, monkey
     runtime.save(runtime.RuntimeSettings(plus_price_birr=0))
     assert shown() == "off"
     runtime.save(runtime.RuntimeSettings(plus_price_birr=199))
-    monkeypatch.setattr(get_settings(), "chapa_secret_key", "CHASECK-real")
+    monkeypatch.setattr(get_settings(), "chapa_secret_key", "CHAPA_LIVE_PRIV_real")
     assert shown() == "off"
     assert abebe.post(f"{V1}/me/plus/checkout").status_code == 404
     monkeypatch.setattr(get_settings(), "chapa_live", True)
     assert shown() == "live"
+
+
+def test_a_test_payment_never_counts_once_the_key_is_live(abebe, chapa, monkeypatch):  # noqa: F811
+    ref = pay(abebe)
+    chapa.paid = {}
+    monkeypatch.setattr(get_settings(), "chapa_secret_key", "CHAPA_LIVE_PRIV_real")
+    payments.confirm(ref)
+    assert chapa.verified == 0
+    assert abebe.get(f"{V1}/me").json()["plan"] == "free"
 
 
 def test_limits_blocks_and_deleting_the_profile(abebe, chapa, db):  # noqa: F811

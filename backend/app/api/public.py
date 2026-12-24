@@ -275,15 +275,10 @@ def _look_again(tx_ref: object) -> dict:
     return {"received": True}
 
 
-@router.get("/payments/chapa")
-def chapa_callback(trx_ref: str = "", tx_ref: str = ""):
-    """Open to anyone, and harmless: it only makes us ask Chapa about a payment we started."""
-    return _look_again(trx_ref or tx_ref)
-
-
 @router.post("/payments/chapa")
 def chapa_webhook(body: Annotated[dict, Body()]):
-    return _look_again(body.get("tx_ref") or body.get("trx_ref"))
+    """Open to anyone, and harmless: it only makes us ask Chapa about a payment we started."""
+    return _look_again(body.get("merchant_reference"))
 
 
 @router.delete("/me")

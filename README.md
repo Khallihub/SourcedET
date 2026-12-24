@@ -64,7 +64,7 @@ under **Users**. The worker sends the digest, once `TELEGRAM_BOT_TOKEN` is set.
 
 With `CHAPA_SECRET_KEY` and a price under **Settings**, readers pay on [Chapa](https://chapa.co)'s page
 with Telebirr, a bank app or a card, and get 30 days. Nothing renews by itself. Chapa's messages
-only make us look again: the amount, currency and mode always come from Chapa's verify address, and
+only make us look again: the amount and currency always come from Chapa's verify address, and
 each payment counts once. We send Chapa no name, phone or email. Admins see payments under **Users**.
 
 **We run it with a test key, so no real money moves.** Telegram's rules say digital services inside Mini

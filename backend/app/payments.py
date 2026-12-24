@@ -1,8 +1,9 @@
-"""Paying for Plus with Chapa, whose checkout page offers Telebirr, bank apps and cards.
+"""Paying for Plus with Chapa (its v2 API, docs.chapa.global), whose checkout
+page offers Telebirr and other ways to pay.
 
-Chapa's servers and the reader's browser only tell us "look at this payment again". Whether it was
-paid, how much, and in which mode always comes from Chapa's own verify address, asked with our key.
-So a made-up message can never give anyone Plus.
+Chapa's webhook and the reader's browser only tell us "look at this payment again". Whether it was
+paid, and how much, always comes from Chapa's own verify address, asked with our key. So a made-up
+message can never give anyone Plus.
 
 Off without CHAPA_SECRET_KEY or while the price is 0. A live key also needs CHAPA_LIVE=true:
 Telegram wants digital services inside Mini Apps to be sold for Telegram Stars, so taking real money
@@ -21,7 +22,7 @@ from app.config import get_settings
 from app.db import session
 
 log = logging.getLogger("zena.payments")
-API = "https://api.chapa.co/v1/transaction"
+API = "https://api.chapa.global/v2/payments"  # the same for test and live: the key decides
 DAYS = 30
 MAX_OPEN_PER_DAY = 10  # checkouts one reader may start
 
@@ -36,7 +37,7 @@ def http_client() -> httpx.Client:
 
 
 def _test_key() -> bool:
-    return get_settings().chapa_secret_key.startswith("CHASECK_TEST")
+    return get_settings().chapa_secret_key.startswith("CHAPA_TEST_")
 
 
 def mode() -> Literal["off", "test", "live"]:
@@ -62,7 +63,8 @@ def _call(method: str, path: str, **kwargs) -> tuple[int, dict]:
 
 def checkout(user_id: int) -> str:
     """Start a payment and return the address of Chapa's page. The server sets the price."""
-    amount, tx_ref = runtime.load().plus_price_birr, f"zena-{secrets.token_hex(12)}"
+    amount = runtime.load().plus_price_birr
+    tx_ref = f"zp{secrets.token_hex(9)}"  # Chapa takes 20 characters at most
     with session() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(724004, hashint8(%s))", (user_id,))
         started = conn.execute(
@@ -79,11 +81,10 @@ def checkout(user_id: int) -> str:
             (tx_ref, user_id, amount, DAYS, _test_key()),
         )
     site = get_settings().miniapp_url.rstrip("/")
-    status, body = _call("POST", "initialize", json={
-        "amount": str(amount),
+    status, body = _call("POST", "hosted", headers={"Idempotency-Key": tx_ref}, json={
+        "amount": amount * 100,  # in cents
         "currency": "ETB",
-        "tx_ref": tx_ref,
-        "callback_url": f"{site}/api/v1/payments/chapa",
+        "merchant_reference": tx_ref,
         "return_url": f"{site}/paid",
         "customization": {"title": "ZenaPulse Plus", "description": f"Plus for {DAYS} days"},
     })  # no name, email or phone: Chapa asks the payer for what it needs
@@ -111,23 +112,24 @@ def confirm(tx_ref: str) -> None:
         ).fetchone()
     if not ours:
         return  # not ours, or already handled: Chapa may send the same message many times
-    status, body = _call("GET", f"verify/{ours['tx_ref']}")
+    if ours["test"] != _test_key():
+        return  # started with the other kind of key; a test payment never counts as a live one
+    status, body = _call("GET", f"{ours['tx_ref']}/verify")
     data = body.get("data")
     if status != 200 or not isinstance(data, dict):
         return  # nobody has paid yet
-    if str(data.get("status")).lower().startswith(("failed", "cancel")):
+    if data.get("status") in ("FAILED", "CANCELLED"):
         return _fail(tx_ref)
-    if data.get("status") != "success":
+    if data.get("status") != "SUCCESS":
         return
     try:
         amount = Decimal(str(data.get("amount")))
     except InvalidOperation:
         amount = None
     if (
-        data.get("tx_ref") != ours["tx_ref"]
+        data.get("merchant_reference") != ours["tx_ref"]
         or data.get("currency") != "ETB"
-        or amount != ours["amount_birr"]
-        or data.get("mode") != ("test" if ours["test"] else "live")
+        or amount != ours["amount_birr"] * 100
     ):
         log.error("Payment %s does not match what we asked for. Plus not given.", ours["tx_ref"])
         return
@@ -135,7 +137,7 @@ def confirm(tx_ref: str) -> None:
         paid = conn.execute(
             """UPDATE payments SET status='paid', paid_at=now(), chapa_ref=%s
                WHERE tx_ref=%s AND status<>'paid' RETURNING telegram_user_id, days""",
-            (str(data.get("reference") or "")[:100], tx_ref),
+            (str(data.get("chapa_reference") or "")[:100], tx_ref),
         ).fetchone()
         if paid:  # only one of several messages at once gets here
             conn.execute(

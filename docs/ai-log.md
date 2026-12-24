@@ -66,5 +66,9 @@ approved one. Only this section waits for a person. News, groups and summaries d
 changed the design. Telegram wants digital services in Mini Apps sold for Stars, so Chapa runs in test
 mode and a live key alone does nothing. Chapa's own pages describe the webhook signature in two ways that
 do not agree, so we trust no message: every payment is checked again with Chapa's verify address. Tested
-with a stand-in for Chapa (wrong amount, currency, mode, repeated and made-up messages), not yet with a
-real Chapa test key.
+with a stand-in for Chapa (wrong amount, currency, repeated and made-up messages).
+
+**The stand-in was wrong too.** Claude built the payment for Chapa's old API, which its search found first.
+With our real test key Chapa answered 401, and Claude first told us we had copied the wrong key. The key
+was right: new accounts use another API (v2, `api.chapa.global`). Tests against a stand-in only prove
+that the code agrees with our own idea of the service. A real test key then opened a real test checkout.
