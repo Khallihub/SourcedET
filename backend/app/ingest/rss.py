@@ -1,11 +1,12 @@
 """RSS / Atom fetcher."""
 
-import time
+import calendar
 from datetime import UTC, datetime
 
 import feedparser
 import httpx
 
+from app.ingest.filters import skip_reason
 from app.ingest.normalize import RawItem, clean_text, detect_lang, make_excerpt, to_utc_iso
 
 USER_AGENT = "ZenaNewsBot/0.1 (+hackathon prototype; headline+link only)"
@@ -15,7 +16,7 @@ def _entry_date(entry) -> str:
     for key in ("published_parsed", "updated_parsed"):
         parsed = entry.get(key)
         if parsed:
-            return to_utc_iso(datetime.fromtimestamp(time.mktime(parsed), tz=UTC))
+            return to_utc_iso(datetime.fromtimestamp(calendar.timegm(parsed), tz=UTC))
     return to_utc_iso(entry.get("published") or entry.get("updated"))
 
 
@@ -33,6 +34,8 @@ def fetch_rss(source_id: str, url: str, lang: str, client: httpx.Client) -> list
         if not link or not title:
             continue
         excerpt = make_excerpt(entry.get("summary") or entry.get("description"))
+        if skip_reason(title, f"{title} {excerpt}"):
+            continue
         items.append(
             RawItem(
                 source_id=source_id,

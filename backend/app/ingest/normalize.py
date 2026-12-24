@@ -1,7 +1,9 @@
 """Turn anything we fetch into one shape. Every fetcher returns list[RawItem]."""
 
+import hashlib
 import html
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -30,9 +32,16 @@ class RawItem:
 def clean_text(text: str | None) -> str:
     if not text:
         return ""
-    text = html.unescape(TAGS.sub(" ", text))
+    # NFKC turns styled letters (bold "𝗘𝘁𝗵𝗶𝗼") into plain ones, so search and matching work.
+    text = unicodedata.normalize("NFKC", html.unescape(TAGS.sub(" ", text)))
     text = PHONE.sub("[phone removed]", text)
     return SPACES.sub(" ", text).strip()
+
+
+def content_hash(publisher: str, title: str) -> str:
+    """Same outlet + same words = same post, whatever the punctuation or styling."""
+    words = re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", title).casefold()).strip()
+    return hashlib.sha256(f"{publisher}|{words}".encode()).hexdigest()
 
 
 def make_excerpt(text: str | None) -> str:
@@ -68,4 +77,5 @@ def to_utc_iso(value: str | datetime | None) -> str:
             dt = datetime.now(UTC)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    dt = min(dt.astimezone(UTC), datetime.now(UTC))  # a wrong future date would pin the feed
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
