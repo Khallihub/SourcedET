@@ -86,7 +86,7 @@ def test_a_failing_source_is_asked_less_often(db, failures, minutes_ago, due):
 
     with db() as conn:
         insert_source(conn, {"id": "a", "publisher": "A", "name": "A", "type": "rss", "url": "x",
-                             "lang": "en"})
+                             "lang": "en", "fetch_minutes": 10})
         conn.execute(
             "UPDATE sources SET failures=%s, last_fetched_at=now() - make_interval(mins => %s)",
             (failures, minutes_ago),

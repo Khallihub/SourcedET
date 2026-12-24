@@ -16,7 +16,7 @@ const EMPTY: SourceInput = {
   url: "",
   lang: "en",
   enabled: true,
-  fetch_minutes: 10,
+  fetch_minutes: 60,
   link_selector: "",
 };
 const ADDRESS: Record<string, string> = {

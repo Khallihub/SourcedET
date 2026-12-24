@@ -27,7 +27,7 @@ class SourceIn(BaseModel):
     url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
     lang: Literal["am", "en", "mixed"]
     enabled: bool = True
-    fetch_minutes: int = Field(10, ge=5, le=1440)
+    fetch_minutes: int = Field(60, ge=5, le=1440)
     link_selector: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
 
     @model_validator(mode="after")

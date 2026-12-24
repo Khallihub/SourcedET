@@ -45,7 +45,7 @@ def insert_source(conn, src: dict) -> None:
                (id, publisher, name, type, url, lang, enabled, fetch_minutes, link_selector)
            VALUES (%(id)s, %(publisher)s, %(name)s, %(type)s, %(url)s, %(lang)s, %(enabled)s,
                    %(fetch_minutes)s, %(link_selector)s)""",
-        {"enabled": True, "fetch_minutes": 10, "link_selector": None, **src},
+        {"enabled": True, "fetch_minutes": 60, "link_selector": None, **src},
     )
 
 
