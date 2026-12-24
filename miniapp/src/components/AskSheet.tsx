@@ -17,7 +17,7 @@ export function AskSheet(props: {
   suggestions: Suggestion[];
   onClose: () => void;
 }) {
-  const { t } = useLanguage();
+  const { lang, t } = useLanguage();
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
@@ -82,7 +82,7 @@ export function AskSheet(props: {
         <button
           aria-label={t.send}
           disabled={busy || question.trim().length < 5}
-          className="flex size-12 flex-none items-center justify-center rounded-full bg-button text-on-button disabled:opacity-50"
+          className="flex size-12 flex-none items-center justify-center rounded-full bg-forest text-gold disabled:opacity-50"
         >
           <Icon name="send" />
         </button>
@@ -91,12 +91,13 @@ export function AskSheet(props: {
   );
 
   return (
-    <Sheet title={t.ask} note={props.storyId ? t.aboutStory : t.askHint} footer={footer}
+    <Sheet title={t.ask} gold={lang === "en" ? "ዜናውን ይጠይቁ" : undefined} icon={<Icon name="spark" />}
+      note={props.storyId ? t.aboutStory : t.askHint} footer={footer}
       onClose={props.onClose}>
       <div className="flex flex-col gap-3" aria-live="polite">
         {turns.map((turn, i) => (
           <div key={i} className="contents">
-            <p className="max-w-[85%] self-end rounded-[18px] rounded-br-sm bg-night px-3.5 py-2.5 text-[15px] text-white">
+            <p className="max-w-[85%] self-end rounded-[18px] rounded-br-sm bg-forest px-3.5 py-2.5 text-[15px] text-white">
               {turn.question}
             </p>
             <Reply turn={turn} />
@@ -110,18 +111,25 @@ export function AskSheet(props: {
 
 function Reply({ turn: { answer, problem } }: { turn: Turn }) {
   const { t } = useLanguage();
-  const bubble = "rounded-[18px] rounded-tl-sm bg-surface p-3.5 text-[15px]";
+  const bubble = "rounded-[18px] rounded-tl-sm border border-line bg-surface p-3.5 text-[15px]";
   if (!answer && !problem) return <p className={`${bubble} text-muted`}>{t.asking}</p>;
   if (answer?.status === "declined")
     return (
-      <div className={`${bubble} border border-dashed border-muted`}>
-        <p className="font-bold">{t.declinedTitle}</p>
-        <p className="text-muted">{t.declined}</p>
+      <div className={`${bubble} border-dashed border-muted!`}>
+        <p className="flex items-center gap-2 font-bold">
+          <span className="text-on-note"><Icon name="search" size={18} /></span>
+          {t.declinedTitle}
+        </p>
+        <p className="mt-1 text-sm text-muted">{t.declined}</p>
       </div>
     );
   if (answer?.status !== "answered") return <p className={bubble}>{problem ?? t.unavailable}</p>;
   return (
     <div className={bubble}>
+      <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-accent">
+        <Icon name="tick" size={14} />
+        {t.grounded(new Set(answer.citations.map((c) => c.source)).size)}
+      </p>
       <p>
         <Cited text={answer.answer ?? ""} ids={answer.citations.map((c) => c.item_id)} />
       </p>
@@ -131,7 +139,7 @@ function Reply({ turn: { answer, problem } }: { turn: Turn }) {
             className="w-52 flex-none rounded-[14px] border border-line bg-page text-[13px] *:block *:p-3">
             <SourceLink url={c.url}>
               <span className="font-bold text-accent">
-                <span className="num mr-1.5 ml-0">{i + 1}</span>
+                <span className="mr-1.5 inline-flex size-[18px] items-center justify-center rounded-[5px] bg-forest text-[11px] font-extrabold text-gold">{i + 1}</span>
                 {c.source}
               </span>
               <span className="mt-1.5 line-clamp-3 font-semibold">{c.title}</span>

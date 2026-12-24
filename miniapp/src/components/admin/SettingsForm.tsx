@@ -68,7 +68,7 @@ export function SettingsForm() {
         <span className="flex items-center gap-3">
           {r.step === 0.01 && (
             <input type="range" min={r.min} max={r.max} step={r.step} tabIndex={-1} aria-hidden="true"
-              className="min-w-0 flex-1 accent-(--button)" value={form[r.key] || 0}
+              className="min-w-0 flex-1 accent-(--switch)" value={form[r.key] || 0}
               onChange={(e) => set({ [r.key]: e.target.valueAsNumber })} />
           )}
           <input className={r.step === 0.01 ? `${field} w-24!` : field} type="number" required
@@ -108,7 +108,7 @@ export function SettingsForm() {
       <Problem text={error} />
       <div className="grid items-start gap-5 lg:grid-cols-2">
       <section className={box}>
-        <h2 className="text-lg font-bold">AI</h2>
+        <h2 className="text-lg font-extrabold">AI</h2>
         {toggle("ai_enabled", "Use AI for grouping, summaries and answers")}
         {numbers(AI)}
         <p className="text-sm text-muted">
@@ -116,20 +116,20 @@ export function SettingsForm() {
         </p>
       </section>
       <section className={box}>
-        <h2 className="text-lg font-bold">Ask the News</h2>
+        <h2 className="text-lg font-extrabold">Ask the News</h2>
         {toggle("ask_enabled", "Let readers ask questions")}
         {numbers(ASK)}
       </section>
       <section className={box}>
-        <h2 className="text-lg font-bold">Subscription</h2>
+        <h2 className="text-lg font-extrabold">Subscription</h2>
         {numbers(PLANS)}
       </section>
       <section className={box}>
-        <h2 className="text-lg font-bold">Grouping reports into stories</h2>
+        <h2 className="text-lg font-extrabold">Grouping reports into stories</h2>
         {numbers(GROUPING)}
       </section>
       <section className={box}>
-        <h2 className="text-lg font-bold">Feed</h2>
+        <h2 className="text-lg font-extrabold">Feed</h2>
         {toggle("show_images", "Show the outlets' pictures")}
         {toggle("show_views", "Look for different views on disputed stories")}
         {numbers(FEED)}

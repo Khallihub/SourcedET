@@ -7,7 +7,7 @@ export function TopicSheet({ shown, onClose }: { shown: string[]; onClose: () =>
   const { lang, topics, setTopics, t } = useLanguage();
   return (
     <Sheet title={t.choose} onClose={onClose}>
-      <div className="rounded-xl bg-surface">
+      <div className="rounded-[18px] border border-line bg-surface">
         {shown.map((key) => (
           <label
             key={key}
@@ -15,7 +15,7 @@ export function TopicSheet({ shown, onClose }: { shown: string[]; onClose: () =>
           >
             <input
               type="checkbox"
-              className="size-5 accent-(--button)"
+              className="size-5 accent-(--switch)"
               checked={topics.includes(key)}
               onChange={(e) =>
                 setTopics(e.target.checked ? [...topics, key] : topics.filter((x) => x !== key))

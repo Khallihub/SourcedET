@@ -5,14 +5,16 @@ import { askForPlus, ApiError, type Config, deleteMe, type Extras, saveExtras, s
 import { TOPICS, useLanguage } from "@/lib/i18n";
 import { mayMessage } from "@/lib/telegram";
 import { Avatar } from "./Avatar";
+import { Icon } from "./Icon";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Sheet } from "./Sheet";
+import { Switch } from "./Switch";
 
 const HOURS = [6, 7, 8, 9, 12, 18, 20, 21];
 
 /** The reader's Telegram profile, plan and settings. */
-export function ProfileSheet(props: { config: Config | null; onTopics: () => void; onClose: () => void }) {
-  const { lang, topics, t, profile, setProfile } = useLanguage();
+export function ProfileSheet(props: { config: Config | null; onClose: () => void }) {
+  const { lang, topics, setTopics, t, profile, setProfile } = useLanguage();
   const [state, setState] = useState<"loading" | "ready" | "guest" | "failed">(profile ? "ready" : "loading");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,39 +55,50 @@ export function ProfileSheet(props: { config: Config | null; onTopics: () => voi
       return t.saved;
     });
 
-  const box = "rounded-[18px] bg-surface p-4";
+  const box = "rounded-[18px] border border-line bg-surface p-4";
   const input = "mt-1 min-h-12 w-full rounded-xl border border-line bg-page px-3.5 text-base";
-  const button = "min-h-11 rounded-xl border border-line px-4 text-sm font-semibold disabled:opacity-50";
   const plus = profile?.plan === "plus";
   const until =
     profile?.plan_until &&
     new Intl.DateTimeFormat(lang === "am" ? "am-ET-u-ca-ethiopic" : "en-GB", { dateStyle: "long" })
       .format(new Date(profile.plan_until));
 
+  const shown = props.config?.topics.filter((key) => key in TOPICS) ?? Object.keys(TOPICS);
+  const hero = profile && (
+    <div className="flex items-center gap-4">
+      <span className="flex-none rounded-full bg-gold p-[3px]">
+        <span className="block rounded-full bg-leaf [--accent:var(--gold)]">
+          <Avatar name={profile.first_name} photo={profile.photo_url} size={70} />
+        </span>
+      </span>
+      <div className="min-w-0">
+        <p className="font-display text-[22px] leading-tight font-extrabold">
+          {`${profile.first_name} ${profile.last_name}`.trim()}
+        </p>
+        {profile.username && <p className="mt-0.5 text-sm text-mist">@{profile.username}</p>}
+        <p className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
+          <span className="flex items-center gap-1.5 rounded-md bg-white/12 px-2 py-0.5">
+            <Icon name="telegram" size={12} />
+            {t.fromTelegram}
+          </span>
+          <span className="rounded-md bg-gold px-2 py-0.5 font-extrabold text-forest">{plus ? "Plus" : t.free}</span>
+        </p>
+      </div>
+    </div>
+  );
+
   return (
-    <Sheet title={t.profile} onClose={props.onClose}>
-      <div className="space-y-3 pb-[env(safe-area-inset-bottom)]">
+    <Sheet title={t.profile} hero={hero} onClose={props.onClose}>
+      <div className="space-y-3.5 pb-[env(safe-area-inset-bottom)]">
         {state === "loading" && <p className="text-muted">{t.loadingProfile}</p>}
         {state === "guest" && <p className={box}>{t.guest}</p>}
         {state === "failed" && <p className={box}>{t.unavailableProfile}</p>}
-        {profile && (
-          <section className={`${box} flex items-center gap-3.5`}>
-            <Avatar name={profile.first_name} photo={profile.photo_url} size={60} />
-            <div className="min-w-0">
-              <p className="text-lg leading-snug font-extrabold">
-                {`${profile.first_name} ${profile.last_name}`.trim()}
-              </p>
-              {profile.username && <p className="text-muted">@{profile.username}</p>}
-              <p className="text-[13px] text-muted">{t.fromTelegram}</p>
-            </div>
-          </section>
-        )}
 
         {profile && props.config && (
-          <section className={box}>
+          <section className={`${box} border-2 ${plus ? "border-[#e3a81b]!" : "border-forest! dark:border-gold!"}`}>
             <div className="flex items-center justify-between gap-3">
-              <h3 className="font-extrabold">{t.subscription}</h3>
-              <span className="rounded-full bg-soft px-3 py-0.5 text-sm font-bold text-accent">
+              <h3 className="text-[15px] font-extrabold">{t.subscription}</h3>
+              <span className="rounded-full bg-gold px-3 py-0.5 text-xs font-extrabold text-forest">
                 {plus ? "Plus" : t.free}
               </span>
             </div>
@@ -93,18 +106,24 @@ export function ProfileSheet(props: { config: Config | null; onTopics: () => voi
               <p className="mt-1 text-sm text-muted">{until ? t.plusUntil(until) : t.plusOpen}</p>
             ) : (
               <>
-                <p className="mt-2 font-semibold">
-                  Plus
-                  {props.config.plus_price_birr > 0 && ` · ${t.price(props.config.plus_price_birr)}`}
+                <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-display text-[26px] leading-tight font-extrabold">Plus</span>
+                  {props.config.plus_price_birr > 0 && (
+                    <span className="text-sm text-muted">{t.price(props.config.plus_price_birr)}</span>
+                  )}
                 </p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[15px]">
-                  <li>{t.plusQuestions(props.config.plus_ask_per_day, props.config.free_ask_per_day)}</li>
-                  <li>{t.plusDigest}</li>
+                <ul className="mt-3 space-y-2.5 border-t border-line pt-3.5 text-sm">
+                  {[t.plusQuestions(props.config.plus_ask_per_day, props.config.free_ask_per_day), t.plusDigest].map((x) => (
+                    <li key={x} className="flex gap-2.5">
+                      <span className="mt-0.5 text-accent"><Icon name="tick" size={18} /></span>
+                      {x}
+                    </li>
+                  ))}
                 </ul>
                 {profile.plus_requested_at ? (
-                  <p className="mt-3 text-sm font-semibold text-accent">{t.plusAsked}</p>
+                  <p className="mt-3.5 text-sm font-semibold text-accent">{t.plusAsked}</p>
                 ) : (
-                  <button className="more mt-3" disabled={busy || profile.blocked}
+                  <button className="more-button mt-4" disabled={busy || profile.blocked}
                     onClick={() => act(async () => {
                       setProfile(await askForPlus());
                       return "";
@@ -112,38 +131,40 @@ export function ProfileSheet(props: { config: Config | null; onTopics: () => voi
                     {t.askPlus}
                   </button>
                 )}
-                <p className="mt-2 text-[13px] text-muted">{t.noPayment}</p>
+                <p className="mt-2 text-center text-xs text-muted">{t.noPayment}</p>
               </>
             )}
           </section>
         )}
 
-        <section className={`${box} space-y-3`}>
-          <h3 className="font-extrabold">{t.settings}</h3>
-          <div className="flex items-center justify-between gap-3">
-            {t.pickLanguage}
-            <LanguageSwitch />
+        <section className={box}>
+          <h3 className="mb-3 text-[15px] font-extrabold">{t.mine}</h3>
+          <div className="flex flex-wrap gap-2">
+            {shown.map((key) => (
+              <button key={key} className="choice" aria-pressed={topics.includes(key)}
+                onClick={() => setTopics(topics.includes(key) ? topics.filter((x) => x !== key) : [...topics, key])}>
+                {TOPICS[key]?.[lang]}
+              </button>
+            ))}
           </div>
-          <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
-            <span>
-              {t.mine}
-              <span className="block text-[13px] text-muted">
-                {topics.map((key) => TOPICS[key]?.[lang]).join(", ") || t.all}
-              </span>
-            </span>
-            <button className={`${button} flex-none`} onClick={props.onTopics}>{t.change}</button>
+        </section>
+
+        <h3 className="section mb-0!">{t.settings}</h3>
+        <section className={`${box} space-y-3`}>
+          <div>
+            <p className="mb-2 text-[15px] font-semibold">{t.pickLanguage}</p>
+            <LanguageSwitch full />
           </div>
           {plus && (
             <div className="border-t border-line pt-3">
-              <label className="flex min-h-11 items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 text-[15px] font-semibold">
                 {t.digest}
-                <input type="checkbox" className="size-6 accent-(--button)" checked={profile.digest} disabled={busy}
-                  onChange={async (e) => {
-                    const on = e.target.checked;
+                <Switch on={profile.digest} label={t.digest} disabled={busy}
+                  onChange={async (on) => {
                     if (on && !(await mayMessage())) return setNote(t.digestRefused);
                     await save({ digest: on });
                   }} />
-              </label>
+              </div>
               {profile.digest && (
                 <label className="flex items-center justify-between gap-3">
                   {t.digestHour}
@@ -165,9 +186,10 @@ export function ProfileSheet(props: { config: Config | null; onTopics: () => voi
               e.preventDefault();
               void save({ city, occupation });
             }}>
-            <h3 className="font-extrabold">
-              {t.aboutYou} <span className="font-normal text-muted">({t.optional})</span>
-            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-[15px] font-extrabold">{t.aboutYou}</h3>
+              <span className="pill">{t.optional}</span>
+            </div>
             <label className="block text-sm font-semibold">
               {t.city}
               <input className={input} maxLength={60} autoComplete="address-level2" value={city}
@@ -178,12 +200,12 @@ export function ProfileSheet(props: { config: Config | null; onTopics: () => voi
               <input className={input} maxLength={60} autoComplete="organization-title" value={occupation}
                 onChange={(e) => setOccupation(e.target.value)} />
             </label>
-            <button className={button} disabled={busy}>{t.save}</button>
+            <button className="more-button" disabled={busy}>{t.save}</button>
           </form>
         )}
         <p role="status" className="min-h-6 text-center text-sm font-semibold">{note}</p>
         {profile && (
-          <button className="min-h-11 w-full text-sm text-red-700 dark:text-red-400" disabled={busy}
+          <button className={`${box} min-h-13 w-full py-0! text-left text-[15px] font-semibold text-[#b3261e] dark:text-red-300`} disabled={busy}
             onClick={() => {
               if (!confirm(t.deleteSure)) return;
               void act(async () => {

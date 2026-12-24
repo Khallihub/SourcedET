@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { call, problem, type Source, type SourceInput, useAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/i18n";
+import { Icon } from "../Icon";
 import { OutletMark } from "../OutletMark";
-import { Badge, card, Field, field, Head, primary, Problem, quiet, Switch, type Tone } from "./ui";
+import { Badge, card, Field, field, Head, Kpi, primary, Problem, quiet, Switch, type Tone } from "./ui";
 
 type Preview = { count: number; items: { title: string; url: string; published_at: string }[] };
 
@@ -80,7 +81,7 @@ function Editor(props: {
         void run("save");
       }}
     >
-      <h2 className="text-lg font-bold">
+      <h2 className="text-lg font-extrabold">
         {props.source ? `Edit ${props.source.name}` : "Add a source"}
       </h2>
       <p className="-mt-3 text-[13px] text-muted">
@@ -168,6 +169,9 @@ function state(s: Source): [Tone, string, string] {
   return ["good", "Works", ""];
 }
 
+/** The colour of a source type, as on the type buttons' tags. */
+const TYPE_COLORS: Record<string, string> = { telegram: "#0f4c81", rss: "#9a3412", webpage: "#4338ca" };
+
 const LANG = { am: "AM", en: "EN", mixed: "Both" };
 
 export function Sources() {
@@ -176,6 +180,7 @@ export function Sources() {
     types: Record<string, string>;
   }>("/sources");
   const [editing, setEditing] = useState<string | null>(null); // a source id, or "new"
+  const [asked, setAsked] = useState(false); // the worker was told to collect now
   if (!data) return error ? <Problem text={error} /> : <p>Loading</p>;
 
   const act = async (work: () => Promise<unknown>) => {
@@ -194,22 +199,44 @@ export function Sources() {
     const text = `Remove ${s.name} and its ${s.item_count} reports? To keep them, switch it off instead.`;
     if (confirm(text)) void act(() => call(`/sources/${s.id}`, "DELETE"));
   };
+  const on = data.sources.filter((s) => s.enabled);
+  const count = (tone: Tone) => on.filter((s) => state(s)[0] === tone).length;
+  const troubled = [
+    [count("warn"), "quiet"], [count("bad"), "failing"], [data.sources.length - on.length, "paused"],
+  ].filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(" · ");
+  const reports = on.reduce((n, s) => n + s.items_24h, 0);
   const edited = data.sources.find((s) => s.id === editing) ?? null;
 
   return (
     <div className="space-y-5">
       <Head title="Sources" note="Each source is a plug-in. Add, test, pause or remove one while the app runs.">
-        <button className={primary} onClick={() => setEditing("new")}>Add source</button>
+        <button className={quiet} disabled={asked}
+          onClick={() => act(async () => {
+            await call("/ingest", "POST");
+            setAsked(true);
+          })}>
+          {asked ? "Waiting for the worker" : "Collect news now"}
+        </button>
+        <button className={`${primary} gap-2`} onClick={() => setEditing("new")}>
+          <Icon name="plus" size={16} />
+          Add source
+        </button>
       </Head>
       <Problem text={error} />
       {editing && (
         <Editor key={editing} source={edited} types={data.types} onDone={done}
           onCancel={() => setEditing(null)} />
       )}
-      <div className="overflow-x-auto rounded-[18px] bg-surface">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(165px,1fr))] gap-3">
+        <Kpi label="Sources healthy" value={`${count("good")} / ${on.length}`} note={troubled || "All working"}
+          tone={troubled ? "warn" : "good"} />
+        <Kpi label="Reports, last 24 h" value={String(reports)}
+          note={`from ${on.filter((s) => s.items_24h > 0).length} sources`} />
+      </div>
+      <div className="overflow-x-auto rounded-[18px] border border-line bg-surface">
         <table className="w-full min-w-[1000px] text-left text-sm [overflow-wrap:normal]">
-          <thead className="text-[13px] text-muted">
-            <tr className="*:px-3 *:py-3 *:font-semibold *:whitespace-nowrap *:first:pl-5">
+          <thead className="bg-page/50 text-xs text-muted">
+            <tr className="*:px-2 *:py-3 *:font-semibold *:whitespace-nowrap *:first:pl-5">
               <th>Source</th><th>Type</th><th>Lang</th><th>Every</th><th>Status</th>
               <th>Last read</th><th className="text-right">24 h</th><th>On</th><th />
             </tr>
@@ -218,7 +245,7 @@ export function Sources() {
             {data.sources.map((s) => {
               const [tone, label, note] = state(s);
               return (
-                <tr key={s.id} className="border-t border-line *:px-3 *:py-2 *:first:pl-5 *:last:pr-5">
+                <tr key={s.id} className="border-t border-line hover:bg-page/40 *:px-2 *:py-2 *:first:pl-5 *:last:pr-5">
                   <td>
                     <div className="flex items-center gap-2.5">
                       <OutletMark name={s.publisher} />
@@ -230,12 +257,16 @@ export function Sources() {
                       </div>
                     </div>
                   </td>
-                  <td className="whitespace-nowrap">{data.types[s.type]}</td>
+                  <td className="whitespace-nowrap">
+                    <span className="topic text-xs" style={{ "--c": TYPE_COLORS[s.type] ?? "#6b5e50" } as React.CSSProperties}>
+                      {data.types[s.type]}
+                    </span>
+                  </td>
                   <td className="font-semibold">{LANG[s.lang]}</td>
                   <td className="whitespace-nowrap">{s.fetch_minutes} min</td>
                   <td>
                     <Badge tone={tone}>{label}</Badge>
-                    {note && <p className="mt-1 line-clamp-2 max-w-52 text-xs text-muted" title={note}>{note}</p>}
+                    {note && <p className="mt-1 line-clamp-2 w-36 text-xs text-muted" title={note}>{note}</p>}
                   </td>
                   <td className="whitespace-nowrap">{s.last_ok_at ? timeAgo(s.last_ok_at, "en") : "Never"}</td>
                   <td className="text-right font-bold">{s.items_24h}</td>

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Noto_Sans_Ethiopic } from "next/font/google";
+import { Noto_Sans_Ethiopic, Plus_Jakarta_Sans } from "next/font/google";
 import Script from "next/script";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
@@ -12,6 +12,8 @@ const ethiopic = Noto_Sans_Ethiopic({
   display: "swap",
   preload: false,
 });
+// Headlines and numbers. Running text uses the phone's own font, so there is less to load.
+const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
 
 export const metadata: Metadata = {
   title: "ZenaPulse ዜና",
@@ -22,7 +24,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // Telegram's script writes theme colours onto <html> before React starts.
-    <html lang="am" className={ethiopic.variable} suppressHydrationWarning>
+    <html lang="am" className={`${ethiopic.variable} ${jakarta.variable}`} suppressHydrationWarning>
       <body>
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
         <LanguageProvider>{children}</LanguageProvider>

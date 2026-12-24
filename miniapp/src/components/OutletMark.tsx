@@ -1,6 +1,6 @@
 // All dark enough for white letters.
 const COLORS = [
-  "#0b7a5e", "#7c3aed", "#0f4c81", "#b45309", "#b91c1c", "#1d4ed8", "#0e7490", "#334155", "#4d7c0f",
+  "#0b6b3e", "#6d3b8f", "#1f4e79", "#a3540a", "#b3261e", "#1f5fad", "#0e6e74", "#3b3530", "#5b7a12",
 ];
 
 /** A coloured circle with the outlet's initials. The name always stands next to it as text. */

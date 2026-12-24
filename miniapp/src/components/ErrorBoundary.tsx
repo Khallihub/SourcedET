@@ -2,6 +2,7 @@
 
 import { Component, type ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n";
+import { Notice } from "./Notice";
 
 /** One broken part must not take the whole page with it. `quiet` leaves the part out instead. */
 export class ErrorBoundary extends Component<
@@ -28,9 +29,6 @@ export class ErrorBoundary extends Component<
 export function Broken({ onRetry }: { onRetry: () => void }) {
   const { t } = useLanguage();
   return (
-    <div className="notice" role="alert">
-      <p>{t.broken}</p>
-      <button onClick={onRetry}>{t.retry}</button>
-    </div>
+    <Notice kind="error" text={t.broken} action={t.retry} onAction={onRetry} />
   );
 }

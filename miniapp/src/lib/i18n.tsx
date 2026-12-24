@@ -8,6 +8,11 @@ export type Lang = "am" | "en";
 
 const TEXT = {
   en: {
+    greet: ["Good morning, Addis", "Good afternoon, Addis", "Good evening, Addis"],
+    promise: "Each story once, with every source",
+    rest: "More stories",
+    cited: (n: number, all: number) => `${n} of ${all} reports cited`,
+    grounded: (n: number) => (n === 1 ? "Based on 1 source" : `Based on ${n} sources`),
     all: "All",
     mine: "My topics",
     choose: "Choose my topics",
@@ -28,7 +33,6 @@ const TEXT = {
     plusAsked: "Your request was sent. We will look at it soon.",
     noPayment: "You pay nothing in the app.",
     settings: "Settings",
-    change: "Change",
     digest: "Daily digest",
     digestHour: "Send it at (Addis Ababa time)",
     digestRefused: "Allow messages from the bot to get the digest.",
@@ -101,6 +105,11 @@ const TEXT = {
     back: "Back to all stories",
   },
   am: {
+    greet: ["እንደምን አደሩ", "እንደምን ዋሉ", "እንደምን አመሹ"],
+    promise: "እያንዳንዱ ዜና አንድ ጊዜ፣ ከሁሉም ምንጮቹ ጋር",
+    rest: "ተጨማሪ ዜናዎች",
+    cited: (n: number, all: number) => `ከ${all} ዘገባዎች ${n} ተጠቅሰዋል`,
+    grounded: (n: number) => `በ${n} ${n === 1 ? "ምንጭ" : "ምንጮች"} ላይ የተመሠረተ`,
     all: "ሁሉም",
     mine: "የእኔ ርዕሶች",
     choose: "ርዕሶቼን ምረጥ",
@@ -121,7 +130,6 @@ const TEXT = {
     plusAsked: "ጥያቄዎ ተልኳል። በቅርቡ እናየዋለን።",
     noPayment: "በመተግበሪያው ውስጥ ምንም አይከፍሉም።",
     settings: "ቅንብሮች",
-    change: "ቀይር",
     digest: "ዕለታዊ የዜና ማጠቃለያ",
     digestHour: "የሚላክበት ሰዓት (በአዲስ አበባ፣ 24 ሰዓት አቆጣጠር)",
     digestRefused: "ማጠቃለያውን ለማግኘት ቦቱ መልእክት እንዲልክልዎ ይፍቀዱ።",
@@ -209,15 +217,15 @@ export const TOPICS: Record<string, Record<Lang, string>> = {
 };
 
 export const TOPIC_COLORS: Record<string, string> = {
-  banking_finance: "#0b7a5e",
-  economy_markets: "#0e7490",
-  telecom_tech: "#2563eb",
-  energy_infrastructure: "#b45309",
-  agriculture: "#4d7c0f",
-  trade_industry: "#be185d",
-  policy_government: "#7c3aed",
-  society: "#b91c1c",
-  other: "#64748b",
+  banking_finance: "#0b6b3e",
+  economy_markets: "#0e6e74",
+  telecom_tech: "#1f5fad",
+  energy_infrastructure: "#9a4a06",
+  agriculture: "#4f6b0e",
+  trade_industry: "#9b2c5a",
+  policy_government: "#6d3b8f",
+  society: "#b3261e",
+  other: "#6b5e50",
 };
 
 type Value = {
@@ -317,6 +325,12 @@ export const today = (lang: Lang) =>
     month: "long",
     timeZone: "Africa/Addis_Ababa",
   }).format(new Date());
+
+/** Morning, afternoon or evening in Addis Ababa, as 0, 1 or 2: the place in `t.greet`. */
+export const partOfDay = () => {
+  const hour = (new Date().getUTCHours() + 3) % 24; // Ethiopia has no summer time
+  return hour >= 5 && hour < 12 ? 0 : hour >= 12 && hour < 18 ? 1 : 2;
+};
 
 /** How long a story has been covered, for example "3 hr". */
 export function timeSpan(times: string[], lang: Lang): string {

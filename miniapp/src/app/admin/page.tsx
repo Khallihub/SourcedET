@@ -7,7 +7,6 @@ import { Sources } from "@/components/admin/Sources";
 import { Stories } from "@/components/admin/Stories";
 import { Field, field, primary, Problem } from "@/components/admin/ui";
 import { Users } from "@/components/admin/Users";
-import { Icon } from "@/components/Icon";
 import { call, forgetSecret, problem, readSecret, saveSecret } from "@/lib/admin";
 
 const TABS = { Overview, Sources, Stories, Users, Settings: SettingsForm, "Audit log": AuditLog };
@@ -16,12 +15,12 @@ type TabName = keyof typeof TABS;
 function Brand() {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="flex size-9 flex-none items-center justify-center rounded-[10px] bg-white/10 text-mint">
-        <Icon name="pulse" />
-      </span>
+      <span className="brand size-[38px]! rounded-[11px]! text-xl!" lang="am" aria-hidden="true">ዜ</span>
       <div className="leading-tight">
-        <p className="font-extrabold text-white">ZenaPulse</p>
-        <p className="text-xs text-[#a9bac3]">Admin console</p>
+        <p className="font-display font-extrabold text-white">
+          ZenaPulse <span className="text-gold" lang="am">ዜና</span>
+        </p>
+        <p className="text-xs text-mist">Admin console</p>
       </div>
     </div>
   );
@@ -53,13 +52,14 @@ export default function Admin() {
     return (
       <div lang="en" className="flex min-h-dvh items-center justify-center p-4">
         {state === "out" && (
-          <form className="w-full max-w-sm overflow-hidden rounded-[22px] bg-surface"
+          <form className="w-full max-w-sm overflow-hidden rounded-[22px] border border-line bg-surface"
             onSubmit={(e) => {
               e.preventDefault();
               saveSecret(secret);
               void enter();
             }}>
-            <div className="bg-night p-5"><Brand /></div>
+            <div className="bg-forest p-5"><Brand /></div>
+            <div className="tibeb" />
             <div className="space-y-4 p-5">
               <Field label="Admin secret" help="The ADMIN_SECRET value from the server.">
                 <input className={field} type="password" autoComplete="current-password" required
@@ -76,7 +76,8 @@ export default function Admin() {
   const Tab = TABS[tab];
   return (
     <div lang="en" className="min-h-dvh lg:flex">
-      <aside className="flex flex-col gap-1 bg-night px-3.5 py-4 text-[#cfdae0] lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:flex-none lg:py-5">
+      <aside className="relative flex flex-col gap-1 bg-forest px-3.5 pt-4 pb-2.5 text-[#d5e3db] lg:sticky lg:top-0 lg:h-dvh lg:w-[250px] lg:flex-none lg:py-5.5 lg:pr-6">
+        <div className="tibeb-side absolute inset-y-0 right-0 hidden lg:block" />
         <div className="flex items-center justify-between px-2 pb-3 lg:pb-5">
           <Brand />
           <SignOut className="lg:hidden" onDone={() => { setSecret(""); setState("out"); }} />
@@ -85,14 +86,15 @@ export default function Admin() {
           className="-mx-3.5 flex gap-1 overflow-x-auto px-3.5 [scrollbar-width:none] lg:mx-0 lg:flex-col lg:px-0">
           {(Object.keys(TABS) as TabName[]).map((name) => (
             <button key={name} aria-current={tab === name ? "page" : undefined} onClick={() => setTab(name)}
-              className="flex min-h-11 flex-none items-center gap-2.5 rounded-[10px] px-3 text-left text-sm font-semibold aria-[current=page]:bg-white/10 aria-[current=page]:text-white">
-              <span className={`size-1.5 rounded-full ${tab === name ? "bg-mint" : "bg-white/25"}`} />
+              className="flex min-h-11 flex-none items-center gap-2.5 rounded-[10px] px-3 text-left text-sm font-semibold aria-[current=page]:bg-leaf aria-[current=page]:text-white">
+              <span className={`size-1.5 rounded-full ${tab === name ? "bg-gold" : "bg-[#3f6e58]"}`} />
               {name}
             </button>
           ))}
         </nav>
         <SignOut className="mt-auto hidden self-start lg:block" onDone={() => { setSecret(""); setState("out"); }} />
       </aside>
+      <div className="tibeb thin lg:hidden" />
       <div role="main" className="min-w-0 flex-1 px-4 py-6 lg:px-8 lg:py-7">
         <div className="mx-auto max-w-[1180px]"><Tab /></div>
       </div>

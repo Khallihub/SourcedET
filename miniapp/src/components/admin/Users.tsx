@@ -4,7 +4,7 @@ import { useState } from "react";
 import { type AdminUser, call, problem, useAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/i18n";
 import { Avatar } from "../Avatar";
-import { Badge, field, Head, Problem, quiet } from "./ui";
+import { Badge, field, Head, pick, Problem, quiet } from "./ui";
 
 const SHOW = { all: "Everyone", requests: "Asked for Plus", plus: "Plus", blocked: "Blocked" };
 const date = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
@@ -40,23 +40,25 @@ export function Users() {
             placeholder="Name, username or ID" value={search} onChange={(e) => setSearch(e.target.value)} />
           <button className={quiet}>Search</button>
         </form>
-        <select className={`${field} w-auto!`} aria-label="Show" value={show}
-          onChange={(e) => setShow(e.target.value as keyof typeof SHOW)}>
-          {Object.entries(SHOW).map(([key, label]) => (
-            <option key={key} value={key}>{label}</option>
-          ))}
-        </select>
+      </div>
+      <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
+        {Object.entries(SHOW).map(([key, label]) => (
+          <button key={key} className={pick} aria-pressed={show === key}
+            onClick={() => setShow(key as keyof typeof SHOW)}>
+            {label}
+          </button>
+        ))}
       </div>
       <Problem text={error} />
       {!data && !error && <p>Loading</p>}
       {data?.length === 0 && (
-        <p className="rounded-[18px] bg-surface p-5 text-muted">
+        <p className="rounded-[18px] border border-line bg-surface p-5 text-muted">
           No readers here. They appear after opening the app in Telegram.
         </p>
       )}
-      <ul className="overflow-hidden rounded-[18px] bg-surface empty:hidden">
+      <ul className="overflow-hidden rounded-[18px] border border-line bg-surface empty:hidden">
         {data?.map((u) => (
-          <li key={u.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-line px-5 py-4 not-first:border-t">
+          <li key={u.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-line px-5 py-4 not-first:border-t hover:bg-page/40">
             <Avatar name={name(u)} photo={u.photo_url} />
             <div className="min-w-44 flex-1">
               <p className="font-bold">{name(u)}</p>

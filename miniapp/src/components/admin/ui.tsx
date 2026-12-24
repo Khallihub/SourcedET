@@ -1,12 +1,16 @@
 "use client";
 
+export { Switch } from "../Switch";
+
 export const field =
   "min-h-11 w-full rounded-[10px] border border-line bg-surface px-3 text-[15px]";
 export const primary =
   "inline-flex min-h-11 items-center justify-center rounded-[11px] bg-button px-4 text-sm font-bold text-on-button disabled:opacity-50";
 export const quiet =
   "inline-flex min-h-11 flex-none items-center justify-center rounded-[11px] border border-line bg-surface px-3.5 text-sm font-semibold disabled:opacity-50";
-export const card = "rounded-[18px] bg-surface p-5";
+export const card = "rounded-[18px] border border-line bg-surface p-5";
+export const pick =
+  "min-h-11 rounded-full border border-line bg-surface px-4 text-[13px] font-semibold aria-pressed:border-button aria-pressed:bg-button aria-pressed:text-on-button";
 
 export function Field(props: { label: string; help?: string; children: React.ReactNode }) {
   return (
@@ -32,7 +36,7 @@ export function Head(props: { title: string; note: string; children?: React.Reac
   return (
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-[26px] leading-tight font-extrabold tracking-tight">{props.title}</h1>
+        <h1 className="text-[30px] leading-tight font-extrabold tracking-tight">{props.title}</h1>
         <p className="mt-1 text-sm text-muted">{props.note}</p>
       </div>
       <div className="flex flex-wrap gap-2.5">{props.children}</div>
@@ -41,10 +45,10 @@ export function Head(props: { title: string; note: string; children?: React.Reac
 }
 
 const TONES = {
-  good: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300",
-  warn: "bg-amber-500/20 text-amber-900 dark:text-amber-200",
-  bad: "bg-red-500/15 text-red-800 dark:text-red-300",
-  off: "bg-slate-500/15 text-muted",
+  good: "bg-soft text-accent",
+  warn: "bg-note text-on-note",
+  bad: "bg-red-500/12 text-[#b42318] dark:text-red-300",
+  off: "bg-page text-muted",
 };
 export type Tone = keyof typeof TONES;
 
@@ -57,25 +61,13 @@ export function Badge({ tone, children }: { tone: Tone; children: React.ReactNod
   );
 }
 
-export function Switch(props: { on: boolean; label: string; onChange: (on: boolean) => void; disabled?: boolean }) {
-  return (
-    <button type="button" role="switch" aria-checked={props.on} aria-label={props.label}
-      disabled={props.disabled} onClick={() => props.onChange(!props.on)}
-      className="flex min-h-11 flex-none items-center disabled:opacity-50">
-      <span className={`flex h-[26px] w-11 rounded-full p-[3px] ${props.on ? "justify-end bg-button" : "bg-slate-400"}`}>
-        <span className="size-5 rounded-full bg-white shadow" />
-      </span>
-    </button>
-  );
-}
-
 export function Kpi(props: { label: string; value: string; note: string; tone?: "good" | "warn" }) {
-  const color = { good: "text-accent", warn: "text-amber-800 dark:text-amber-300" };
+  const color = { good: "text-accent", warn: "text-on-note" };
   return (
-    <div className="rounded-2xl bg-surface px-4.5 py-4">
-      <p className="text-[13px] font-semibold text-muted">{props.label}</p>
-      <p className="mt-1 text-[26px] leading-tight font-extrabold tracking-tight">{props.value}</p>
-      <p className={`mt-0.5 text-[13px] font-semibold ${props.tone ? color[props.tone] : "text-muted"}`}>
+    <div className="rounded-2xl border border-line bg-surface px-4.5 py-4">
+      <p className="text-xs font-semibold text-muted">{props.label}</p>
+      <p className="mt-1.5 font-display text-[28px] leading-tight font-extrabold tracking-tight">{props.value}</p>
+      <p className={`mt-0.5 text-xs font-semibold ${props.tone ? color[props.tone] : "text-muted"}`}>
         {props.note}
       </p>
     </div>

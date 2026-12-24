@@ -34,7 +34,7 @@ export function Stories() {
         <button className={quiet}>Search</button>
       </form>
       <label className="flex min-h-11 items-center gap-3">
-        <input type="checkbox" className="size-5 accent-(--button)" checked={grouped}
+        <input type="checkbox" className="size-5 accent-(--switch)" checked={grouped}
           onChange={(e) => setGrouped(e.target.checked)} />
         Only stories with several reports
       </label>
@@ -68,12 +68,12 @@ export function Stories() {
                 </li>
               ))}
             </ul>
-            <button className={`${quiet} mt-3`}
+            <button className={`${quiet} mt-3 mr-2.5`}
               onClick={() => act(() => call(`/stories/${s.id}`, "PATCH", { hidden: visible }))}>
               {visible ? "Hide from readers" : "Show to readers"}
             </button>
             {visible && (
-              <button className={`${quiet} mt-3 ml-2.5`} disabled={s.views_status === "pending"}
+              <button className={`${quiet} mt-3`} disabled={s.views_status === "pending"}
                 onClick={() => act(() => call(`/stories/${s.id}/views`, s.views_status === "ok" ? "DELETE" : "POST"))}>
                 {{
                   none: "Find different views",
