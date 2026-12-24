@@ -76,7 +76,8 @@ def feed(
                regexp_replace(st.summary_am, '\\s*\\[\\d+\\]', '', 'g') AS summary_am,
                st.summary_status, st.topic, st.updated_at, src.sources, src.langs, pic.image,
                (SELECT count(*) FROM story_items n WHERE n.story_id = st.id) AS reports,
-               %(views)s AND st.views_status = 'ok' AS has_views
+               %(views)s AND EXISTS (SELECT 1 FROM story_views v
+                                     WHERE v.story_id = st.id AND v.approved) AS has_views
         FROM stories st
         CROSS JOIN LATERAL (
             SELECT json_agg(json_build_object('publisher', publisher, 'url', url)
@@ -144,7 +145,7 @@ def cluster(story_id: int):
         views = conn.execute(
             """SELECT holder_group, stance, holder_en, holder_am, view_en, view_am, publisher, kind,
                       title, url, published_at
-               FROM story_views WHERE story_id=%s AND %s ORDER BY position""",
+               FROM story_views WHERE story_id=%s AND approved AND %s ORDER BY position""",
             (story_id, runtime.load().show_views),
         ).fetchall()
     return {**story, "items": items, "views": views}

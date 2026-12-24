@@ -92,9 +92,14 @@ CREATE TABLE IF NOT EXISTS story_views (           -- one sentence and a link, n
     kind          text NOT NULL,                  -- as in pipeline/voices.yaml
     title         text NOT NULL,
     url           text NOT NULL,
-    published_at  timestamptz NOT NULL,
-    PRIMARY KEY (story_id, position)
+    published_at  timestamptz NOT NULL
 );
+-- Drafts wait for a person. Views published before this rule had been read by hand, so they stay:
+-- the column starts as true for the rows that exist, and as false for every new one.
+ALTER TABLE story_views ADD COLUMN IF NOT EXISTS approved boolean NOT NULL DEFAULT true;
+ALTER TABLE story_views ALTER COLUMN approved SET DEFAULT false;
+ALTER TABLE story_views DROP CONSTRAINT IF EXISTS story_views_pkey;
+CREATE UNIQUE INDEX IF NOT EXISTS story_views_place ON story_views (story_id, approved, position);
 CREATE INDEX IF NOT EXISTS stories_feed_idx ON stories (updated_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS story_items (

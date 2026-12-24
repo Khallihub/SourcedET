@@ -123,6 +123,22 @@ def test_views_reach_the_story_page_and_can_be_removed(
     monkeypatch.setattr(views, "find_views", lambda *_a: (BOTH, [report(), report("Fortune")]))
     assert views.run_views()["ok"] == 1
     assert views.run_views()["ok"] == 0  # done, so not asked again
+
+    # A draft is for the admin only, until it is approved.
+    assert client.get("/api/v1/clusters/1").json()["views"] == []
+    assert not client.get("/api/v1/feed").json()["stories"][0]["has_views"]
+    assert client.get("/api/v1/admin/overview", headers=admin).json()["views_waiting"] == 1
+    [story] = client.get("/api/v1/admin/stories?waiting=true", headers=admin).json()
+    assert [(v["stance"], v["approved"]) for v in story["views"]] == [
+        ("supports", False), ("opposes", False)]
+    approve = "/api/v1/admin/stories/1/views/approve"
+    old = {"views_at": "2026-01-01T00:00:00Z"}
+    assert client.post(approve, headers=admin, json=old).status_code == 409  # another draft
+    assert client.post(approve, json={"views_at": story["views_at"]}).status_code == 403
+    seen = {"views_at": story["views_at"]}
+    assert client.post(approve, headers=admin, json=seen).status_code == 200
+    assert client.post(approve, headers=admin, json=seen).status_code == 404  # nothing waits now
+    assert client.get("/api/v1/admin/stories?waiting=true", headers=admin).json() == []
     out = client.get("/api/v1/clusters/1").json()["views"]
     assert [(v["stance"], v["publisher"]) for v in out] == [
         ("supports", "Capital"), ("opposes", "Fortune")]
@@ -130,6 +146,54 @@ def test_views_reach_the_story_page_and_can_be_removed(
     assert card["has_views"] and card["reports"] == 1
     client.delete("/api/v1/admin/stories/1/views", headers=admin)
     assert client.get("/api/v1/clusters/1").json()["views"] == []
+
+
+def test_a_new_search_never_touches_what_readers_see(client, add_item, stories, db):
+    admin = {"X-Admin-Secret": "test-secret-long-enough"}
+    add_item("Capital", "Constitution amended")
+    stories()
+
+    def shown():
+        return [v["view_en"] for v in client.get("/api/v1/clusters/1").json()["views"]]
+
+    def judge(what):
+        [story] = client.get("/api/v1/admin/stories", headers=admin).json()
+        return client.post(f"/api/v1/admin/stories/1/views/{what}", headers=admin,
+                           json={"views_at": story["views_at"]}).status_code
+
+    reports = [report(), report("Fortune")]
+    views._save(1, BOTH, reports)
+    assert judge("approve") == 200
+    views._save(1, [], reports)  # found nothing this time
+    assert shown() == ["It is good.", "It is good."]
+    new = [view("supports", view_en="New."), view("opposes", 2, view_en="Newer.")]
+    views._save(1, new, reports)
+    assert shown() == ["It is good.", "It is good."]
+    assert judge("reject") == 200
+    assert shown() == ["It is good.", "It is good."]
+    views._save(1, new, reports)
+    assert judge("approve") == 200
+    assert shown() == ["New.", "Newer."]
+
+
+def test_views_published_before_approval_existed_stay(db, add_item, stories):
+    from app.db import init_db
+
+    add_item("Capital", "Constitution amended")
+    stories()
+    with db() as conn:
+        conn.execute("DROP INDEX story_views_place")
+        conn.execute("ALTER TABLE story_views DROP COLUMN approved")
+        conn.execute("ALTER TABLE story_views ADD PRIMARY KEY (story_id, position)")
+        conn.execute(
+            """INSERT INTO story_views VALUES (1, 0, 'government', 'supports', 'A', 'ሀ', 'B', 'ለ',
+               'Capital', 'local', 'T', 'https://a.example', now())""")
+    init_db()
+    views._save(1, BOTH, [report(), report("Fortune")])
+    init_db()  # runs at every start, and must not approve a draft
+    with db() as conn:
+        rows = conn.execute("SELECT approved, count(*) n FROM story_views GROUP BY 1 ORDER BY 1")
+        assert [(r["approved"], r["n"]) for r in rows] == [(False, 2), (True, 1)]
 
 
 @pytest.mark.parametrize(("disputed", "status"), [(True, "pending"), (False, "none")])

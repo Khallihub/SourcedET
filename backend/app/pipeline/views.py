@@ -4,6 +4,7 @@ the story's search words -> our own reports + the search of trusted outlets (voi
 -> the closest ones -> AI names the decision in dispute and lists the views stated on it
 -> plain checks + a second AI reads each stance for itself -> shown only if both agree and
 someone is for the decision and someone against it. Events, such as a drought, have no sides.
+-> a draft, which readers see only after an admin has read and approved it.
 
 Article text is read for this step only. We keep one sentence per view and the link.
 """
@@ -276,8 +277,10 @@ def find_views(story: dict, client: httpx.Client) -> tuple[list[dict], list[Repo
 
 
 def _save(story_id: int, views: list[dict], reports: list[Report]) -> None:
+    """Keep them as a draft for an admin. What readers see now stays, also when nothing is found."""
     with session() as conn:
-        conn.execute("DELETE FROM story_views WHERE story_id=%s", (story_id,))
+        conn.execute("SELECT 1 FROM stories WHERE id=%s FOR UPDATE", (story_id,))
+        conn.execute("DELETE FROM story_views WHERE story_id=%s AND NOT approved", (story_id,))
         for n, v in enumerate(views):
             r = reports[v["item_id"] - 1]
             conn.execute(

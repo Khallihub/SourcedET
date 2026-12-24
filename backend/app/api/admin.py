@@ -83,6 +83,8 @@ def overview():
                       (SELECT count(*) FROM stories WHERE summary_status='fallback') AS fallbacks,
                       (SELECT count(*) FROM sources WHERE enabled) AS sources_on,
                       (SELECT count(*) FROM sources WHERE enabled AND status='ok') AS sources_ok,
+                      (SELECT count(DISTINCT story_id) FROM story_views WHERE NOT approved)
+                          AS views_waiting,
                       (SELECT count(*) FROM users) AS users,
                       (SELECT count(*) FROM users WHERE plus_requested_at IS NOT NULL)
                           AS plus_requests,
@@ -203,21 +205,28 @@ def remove_source(source_id: str):
 
 
 @router.get("/stories")
-def list_stories(q: Annotated[str, Query(max_length=100)] = "", grouped: bool = False):
+def list_stories(
+    q: Annotated[str, Query(max_length=100)] = "", grouped: bool = False, waiting: bool = False
+):
+    """waiting: only stories with a draft of different views that nobody has approved yet."""
     with session() as conn:
         return conn.execute(
             """SELECT st.id, st.headline, st.topic, st.summary_status, st.is_news, st.hidden,
-                      st.updated_at, st.views_status,
+                      st.updated_at, st.views_status, st.views_at,
+                      (SELECT coalesce(json_agg(v ORDER BY v.approved, v.position), '[]')
+                       FROM story_views v WHERE v.story_id = st.id) AS views,
                       json_agg(json_build_object('id', i.id, 'title', i.title, 'url', i.url,
                           'publisher', s.publisher, 'similarity', si.similarity,
                           'method', si.method) ORDER BY i.published_at) AS items
                FROM stories st JOIN story_items si ON si.story_id=st.id
                JOIN items i ON i.id=si.item_id JOIN sources s ON s.id=i.source_id
+               WHERE NOT %(waiting)s OR EXISTS (SELECT 1 FROM story_views v
+                                                WHERE v.story_id = st.id AND NOT v.approved)
                GROUP BY st.id
                HAVING (NOT %(grouped)s OR count(*) > 1)
                   AND (%(q)s = '' OR bool_or(strpos(lower(i.title), lower(%(q)s)) > 0))
                ORDER BY st.updated_at DESC, st.id DESC LIMIT 60""",
-            {"q": q.strip(), "grouped": grouped},
+            {"q": q.strip(), "grouped": grouped, "waiting": waiting},
         ).fetchall()
 
 
@@ -241,7 +250,8 @@ def hide_story(story_id: int, body: StoryPatch):
 
 @router.post("/stories/{story_id}/views", status_code=202)
 def find_story_views(story_id: int):
-    """Look for different views in the next cycle, also when the AI did not call it disputed."""
+    """Look for different views in the next cycle, also when the AI did not call it disputed.
+    What is found becomes a draft, never a published section."""
     with session() as conn:
         found = conn.execute(
             """UPDATE stories SET views_forced=true, views_status='pending',
@@ -255,14 +265,55 @@ def find_story_views(story_id: int):
     return {"requested": True}
 
 
+class DraftSeen(BaseModel):
+    views_at: datetime  # of the draft on the admin's screen
+
+
+def _lock_draft(conn, story_id: int, seen: datetime) -> None:
+    """Only the draft the admin has read may be judged: a new search may have replaced it."""
+    story = conn.execute(
+        "SELECT views_at FROM stories WHERE id=%s FOR UPDATE", (story_id,)
+    ).fetchone()
+    waits = conn.execute(
+        "SELECT 1 FROM story_views WHERE story_id=%s AND NOT approved LIMIT 1", (story_id,)
+    ).fetchone()
+    if not story or not waits:
+        raise HTTPException(404, "no views are waiting on this story")
+    if story["views_at"] != seen:
+        raise HTTPException(409, "these views have changed. Reload and read them again")
+
+
+@router.post("/stories/{story_id}/views/approve")
+def approve_story_views(story_id: int, body: DraftSeen):
+    """Show the draft to readers, in place of the views shown until now."""
+    with session() as conn:
+        _lock_draft(conn, story_id, body.views_at)
+        conn.execute("DELETE FROM story_views WHERE story_id=%s AND approved", (story_id,))
+        conn.execute("UPDATE story_views SET approved=true WHERE story_id=%s", (story_id,))
+    return {"approved": True}
+
+
+@router.post("/stories/{story_id}/views/reject")
+def reject_story_views(story_id: int, body: DraftSeen):
+    """Drop the draft. Views approved earlier stay."""
+    with session() as conn:
+        _lock_draft(conn, story_id, body.views_at)
+        conn.execute("DELETE FROM story_views WHERE story_id=%s AND NOT approved", (story_id,))
+        conn.execute(
+            "UPDATE stories SET views_status='empty' WHERE id=%s AND views_status='ok'", (story_id,)
+        )
+    return {"rejected": True}
+
+
 @router.delete("/stories/{story_id}/views")
 def remove_story_views(story_id: int):
+    """Take the published views away from readers. A waiting draft stays."""
     with session() as conn:
-        conn.execute("DELETE FROM story_views WHERE story_id=%s", (story_id,))
+        conn.execute("DELETE FROM story_views WHERE story_id=%s AND approved", (story_id,))
         conn.execute(
             """UPDATE stories SET views_status='empty', views_forced=false, views_at=now()
-               WHERE id=%s""",
-            (story_id,),
+               WHERE id=%s AND NOT EXISTS (SELECT 1 FROM story_views WHERE story_id=%s)""",
+            (story_id, story_id),
         )
     return {"removed": True}
 
