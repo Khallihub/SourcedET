@@ -74,7 +74,9 @@ def overview():
                       (SELECT count(*) FROM (SELECT 1 FROM story_items GROUP BY story_id
                                              HAVING count(*) > 1) g) AS grouped,
                       (SELECT count(*) FROM llm_calls
-                       WHERE created_at > now() - interval '1 day') AS ai_calls_24h"""
+                       WHERE created_at > now() - interval '1 day') AS ai_calls_24h,
+                      (SELECT outcome = 'error' FROM llm_calls ORDER BY id DESC LIMIT 1)
+                          AS ai_last_call_failed"""
         ).fetchone()
         rejected = conn.execute(
             """SELECT id, stage, story_id, issue, created_at FROM ai_audit_events
