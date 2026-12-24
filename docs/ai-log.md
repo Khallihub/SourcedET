@@ -72,3 +72,5 @@ with a stand-in for Chapa (wrong amount, currency, repeated and made-up messages
 With our real test key Chapa answered 401, and Claude first told us we had copied the wrong key. The key
 was right: new accounts use another API (v2, `api.chapa.global`). Tests against a stand-in only prove
 that the code agrees with our own idea of the service. A real test key then opened a real test checkout.
+The first two real test payments showed one more gap: Chapa adds its 2.5% fee, so 199 birr arrived as
+203.98 and our exact-amount check refused both. It now accepts the price or more, never less.

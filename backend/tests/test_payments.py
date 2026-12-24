@@ -28,7 +28,7 @@ class FakeChapa:
             return httpx.Response(404, json={"status": "failed", "data": None})
         ref = request.url.path.split("/")[-2]
         return httpx.Response(200, json={"status": "success", "data": {
-            "status": "SUCCESS", "amount": 19900, "currency": "ETB",
+            "status": "SUCCESS", "amount": 20398, "service_fee": 498, "currency": "ETB",
             "merchant_reference": ref, "chapa_reference": "AB12", **self.paid}})
 
 
@@ -83,13 +83,21 @@ def test_the_app_can_check_by_itself_when_no_message_came(abebe, chapa):  # noqa
 
 
 @pytest.mark.parametrize("wrong", [
-    {"amount": 199}, {"amount": None}, {"currency": "USD"}, {"merchant_reference": "other"},
+    {"amount": 199}, {"amount": 19899}, {"amount": "NaN"}, {"amount": None}, {"currency": "USD"},
+    {"merchant_reference": "other"},
     {"status": "PENDING"}, {"status": "FAILED"}, {"status": "CANCELLED"}, {"status": "INCOMPLETE"}])
 def test_a_payment_that_does_not_match_gives_nothing(abebe, chapa, wrong):  # noqa: F811
     ref = pay(abebe)
     chapa.paid = wrong
     abebe.post(f"{V1}/payments/chapa", json={"merchant_reference": ref, "status": "success"})
     assert abebe.get(f"{V1}/me").json()["plan"] == "free"
+
+
+def test_a_price_without_the_fee_on_top_counts_too(abebe, chapa):  # noqa: F811
+    ref = pay(abebe)
+    chapa.paid = {"amount": 19900}
+    payments.confirm(ref)
+    assert abebe.get(f"{V1}/me").json()["plan"] == "plus"
 
 
 def test_a_made_up_message_does_not_even_reach_chapa(abebe, chapa):  # noqa: F811

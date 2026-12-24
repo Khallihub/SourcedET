@@ -126,10 +126,13 @@ def confirm(tx_ref: str) -> None:
         amount = Decimal(str(data.get("amount")))
     except InvalidOperation:
         amount = None
+    if amount is not None and not amount.is_finite():
+        amount = None
     if (
         data.get("merchant_reference") != ours["tx_ref"]
         or data.get("currency") != "ETB"
-        or amount != ours["amount_birr"] * 100
+        or amount is None
+        or amount < ours["amount_birr"] * 100  # Chapa adds its fee to what the reader pays
     ):
         log.error("Payment %s does not match what we asked for. Plus not given.", ours["tx_ref"])
         return
