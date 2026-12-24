@@ -68,7 +68,7 @@
 @layer components {
   .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .top h1 { font-weight: 800; font-size: 19px; line-height: 1.2; letter-spacing: -0.02em; }
-  .top p { color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .top p { white-space: nowrap; color: var(--muted); font-size: 13px; line-height: 1.4; }
   .lang { display: flex; flex: none; padding: 3px; border-radius: 13px; background: var(--surface); }
   .lang button {
     min-width: 44px; min-height: 44px; border-radius: 10px; font-size: 14px; font-weight: 600;

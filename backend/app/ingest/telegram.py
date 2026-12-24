@@ -70,8 +70,8 @@ def _post_text(text_el) -> str:
 
 
 def _post_image(msg) -> str | None:
-    """The post's photo, or the still of its video. Telegram puts both in a style attribute."""
-    el = msg.select_one(".tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb")
+    """The post's photo, from its style attribute. Video stills are left out: tiny, often blank."""
+    el = msg.select_one(".tgme_widget_message_photo_wrap")
     style = el.get("style", "") if el else ""
     found = re.search(r"background-image:\s*url\(['\"]?([^'\")]+)", style)
     return image_link(found.group(1)) if found else None

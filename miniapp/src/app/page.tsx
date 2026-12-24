@@ -3,19 +3,23 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskSheet } from "@/components/AskSheet";
+import { Avatar } from "@/components/Avatar";
 import { Icon } from "@/components/Icon";
+import { LanguageSwitch } from "@/components/LanguageSwitch";
+import { ProfileSheet } from "@/components/ProfileSheet";
 import { StoryCard } from "@/components/StoryCard";
 import { TopicSheet } from "@/components/TopicSheet";
-import { getConfig, getFeed, type Story } from "@/lib/api";
+import { type Config, getConfig, getFeed, type Story } from "@/lib/api";
 import { today, TOPICS, useLanguage } from "@/lib/i18n";
 import { startStory, telegram } from "@/lib/telegram";
 
 export default function Feed() {
-  const { lang, setLang, topics: mine, t } = useLanguage();
+  const { lang, topics: mine, t, profile } = useLanguage();
   const [topic, setTopic] = useState<string>("all"); // "all", "mine" or a topic
   const [shown, setShown] = useState<string[]>(Object.keys(TOPICS));
-  const [canAsk, setCanAsk] = useState(true);
-  const [sheet, setSheet] = useState<"ask" | "topics" | null>(null);
+  const [config, setConfig] = useState<Config | null>(null);
+  const canAsk = config?.ask_enabled ?? true;
+  const [sheet, setSheet] = useState<"ask" | "topics" | "profile" | null>(null);
   const [stale, setStale] = useState<string[]>([]);
   const [top, setTop] = useState<Story | null>(null);
   const [date, setDate] = useState(""); // set in the browser: the server may be in another day
@@ -58,7 +62,7 @@ export default function Feed() {
     getConfig()
       .then((config) => {
         setShown(config.topics.filter((key) => key in TOPICS));
-        setCanAsk(config.ask_enabled);
+        setConfig(config);
       })
       .catch(() => {}); // the built-in list is fine
   }, [router]);
@@ -78,7 +82,7 @@ export default function Feed() {
     <main>
       <header className="top">
         <div className="flex items-center gap-2.5">
-          <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-night text-mint">
+          <span className="hidden size-10 flex-none items-center justify-center rounded-xl bg-night text-mint min-[375px]:flex">
             <Icon name="pulse" size={22} />
           </span>
           <div>
@@ -88,12 +92,17 @@ export default function Feed() {
             <p>{date || "\u00a0"}</p>
           </div>
         </div>
-        <div className="lang" role="group" aria-label={t.pickLanguage}>
-          <button lang="en" aria-label="English" aria-pressed={lang === "en"} onClick={() => setLang("en")}>
-            EN
-          </button>
-          <button lang="am" aria-label="አማርኛ" aria-pressed={lang === "am"} onClick={() => setLang("am")}>
-            አማ
+        <div className="flex items-center gap-2">
+          <LanguageSwitch />
+          <button className="flex size-11 items-center justify-center" aria-label={t.profile}
+            onClick={() => setSheet("profile")}>
+            {profile ? (
+              <Avatar name={profile.first_name} photo={profile.photo_url} size={40} />
+            ) : (
+              <span className="flex size-10 items-center justify-center rounded-full bg-surface">
+                <Icon name="user" />
+              </span>
+            )}
           </button>
         </div>
       </header>
@@ -168,6 +177,10 @@ export default function Feed() {
             .map((s) => ({ question: t.tellMore(title(s)), storyId: s.id }))}
           onClose={() => setSheet(null)}
         />
+      )}
+      {sheet === "profile" && (
+        <ProfileSheet config={config} onTopics={() => setSheet("topics")}
+          onClose={() => setSheet((now) => (now === "profile" ? null : now))} />
       )}
       {sheet === "topics" && <TopicSheet shown={shown} onClose={() => setSheet(null)} />}
     </main>

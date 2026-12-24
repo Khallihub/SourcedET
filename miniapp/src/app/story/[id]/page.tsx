@@ -7,6 +7,7 @@ import { AskSheet } from "@/components/AskSheet";
 import { Cited } from "@/components/Cited";
 import { Icon } from "@/components/Icon";
 import { OutletMark } from "@/components/OutletMark";
+import { Photo } from "@/components/Photo";
 import { SourceLink } from "@/components/SourceLink";
 import { ApiError, getConfig, getStory, type StoryDetail } from "@/lib/api";
 import { timeAgo, timeSpan, TOPIC_COLORS, TOPICS, useLanguage } from "@/lib/i18n";
@@ -72,6 +73,7 @@ export default function StoryPage() {
   const items = story?.items ?? [];
   const outlets = new Set(items.map((i) => i.source)).size;
   const langs = [...new Set(items.map((i) => i.lang))];
+  const pictured = items.find((i) => i.image_url);
   const cited = { ids: items.map((i) => i.id), anchor: (n: number) => `#report-${n}` };
 
   return (
@@ -124,6 +126,12 @@ export default function StoryPage() {
             <p className="mt-2 text-[15px] text-muted" lang={lang === "am" ? "en" : "am"}>
               {otherTitle}
             </p>
+          )}
+          {pictured?.image_url && (
+            <figure className="mt-4">
+              <Photo url={pictured.image_url} className="max-h-[420px] w-full rounded-[18px] bg-surface object-contain" />
+              <figcaption className="mt-1 text-xs text-muted">{t.photo(pictured.source)}</figcaption>
+            </figure>
           )}
           {outlets > 1 && (
             <dl className="mt-4 grid grid-cols-3 gap-2 *:flex *:flex-col-reverse *:justify-end *:rounded-[14px] *:bg-surface *:px-3 *:py-2.5 [&_dd]:text-lg [&_dd]:font-extrabold [&_dt]:text-xs [&_dt]:text-muted">

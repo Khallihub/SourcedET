@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { savePreferences, signIn, type Preferences } from "./api";
+import { savePreferences, signIn, type Preferences, type Profile } from "./api";
 import { telegram } from "./telegram";
 
 export type Lang = "am" | "en";
@@ -11,6 +11,36 @@ const TEXT = {
     all: "All",
     mine: "My topics",
     choose: "Choose my topics",
+    photo: (name: string) => `Photo: ${name}`,
+    profile: "Profile and settings",
+    loadingProfile: "Loading your profile",
+    guest: "Open ZenaPulse in Telegram to see your profile and subscription.",
+    unavailableProfile: "Could not load your profile. Please try again later.",
+    fromTelegram: "From your Telegram account",
+    subscription: "Subscription",
+    free: "Free",
+    price: (birr: number) => `${birr} birr a month`,
+    plusUntil: (day: string) => `Your Plus plan runs until ${day}.`,
+    plusOpen: "Your Plus plan has no end date.",
+    plusQuestions: (n: number, now: number) => `${n} questions a day instead of ${now}`,
+    plusDigest: "A daily digest of your topics from our bot",
+    askPlus: "Ask for Plus",
+    plusAsked: "Your request was sent. We will look at it soon.",
+    noPayment: "You pay nothing in the app.",
+    settings: "Settings",
+    change: "Change",
+    digest: "Daily digest",
+    digestHour: "Send it at (Addis Ababa time)",
+    digestRefused: "Allow messages from the bot to get the digest.",
+    aboutYou: "About you",
+    optional: "optional",
+    city: "City",
+    occupation: "Work",
+    save: "Save",
+    saved: "Saved",
+    notSaved: "Could not save. Please try again.",
+    deleteMe: "Delete my data",
+    deleteSure: "Delete your profile, choices and plan from ZenaPulse? This cannot be undone.",
     pickLanguage: "Language",
     top: "Top story",
     latest: "Latest",
@@ -59,6 +89,36 @@ const TEXT = {
     all: "ሁሉም",
     mine: "የእኔ ርዕሶች",
     choose: "ርዕሶቼን ምረጥ",
+    photo: (name: string) => `ፎቶ፦ ${name}`,
+    profile: "መገለጫ እና ቅንብሮች",
+    loadingProfile: "መገለጫዎ በመጫን ላይ",
+    guest: "መገለጫዎን እና ምዝገባዎን ለማየት ZenaPulseን በቴሌግራም ይክፈቱ።",
+    unavailableProfile: "መገለጫዎን መጫን አልተቻለም። እባክዎ ቆይተው ይሞክሩ።",
+    fromTelegram: "ከቴሌግራም መለያዎ የተወሰደ",
+    subscription: "ምዝገባ",
+    free: "ነፃ",
+    price: (birr: number) => `በወር ${birr} ብር`,
+    plusUntil: (day: string) => `የPlus ምዝገባዎ እስከ ${day} ይቆያል።`,
+    plusOpen: "የPlus ምዝገባዎ ማብቂያ ቀን የለውም።",
+    plusQuestions: (n: number, now: number) => `በቀን ከ${now} ይልቅ ${n} ጥያቄዎች`,
+    plusDigest: "በየቀኑ የርዕሶችዎ ዋና ዋና ዜናዎች ከቦታችን",
+    askPlus: "Plus ይጠይቁ",
+    plusAsked: "ጥያቄዎ ተልኳል። በቅርቡ እናየዋለን።",
+    noPayment: "በመተግበሪያው ውስጥ ምንም አይከፍሉም።",
+    settings: "ቅንብሮች",
+    change: "ቀይር",
+    digest: "ዕለታዊ የዜና ማጠቃለያ",
+    digestHour: "የሚላክበት ሰዓት (በአዲስ አበባ፣ 24 ሰዓት አቆጣጠር)",
+    digestRefused: "ማጠቃለያውን ለማግኘት ቦቱ መልእክት እንዲልክልዎ ይፍቀዱ።",
+    aboutYou: "ስለ እርስዎ",
+    optional: "አማራጭ",
+    city: "ከተማ",
+    occupation: "ሥራ",
+    save: "አስቀምጥ",
+    saved: "ተቀምጧል",
+    notSaved: "ማስቀመጥ አልተቻለም። እባክዎ እንደገና ይሞክሩ።",
+    deleteMe: "መረጃዬን ሰርዝ",
+    deleteSure: "መገለጫዎ፣ ምርጫዎችዎ እና ምዝገባዎ ከZenaPulse ይሰረዙ? ይህ ሊመለስ አይችልም።",
     pickLanguage: "ቋንቋ",
     top: "ዋና ዜና",
     latest: "የቅርብ ጊዜ",
@@ -136,6 +196,8 @@ type Value = {
   topics: string[]; // the reader's own choice
   setTopics: (t: string[]) => void;
   t: (typeof TEXT)[Lang];
+  profile: Profile | null; // null until Telegram signed the reader in
+  setProfile: (p: Profile | null) => void;
 };
 const Context = createContext<Value | null>(null);
 
@@ -148,6 +210,7 @@ function readLocal(): Preferences {
 /** Language and topics are kept on the phone, and with the Telegram account when there is one. */
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [prefs, setPrefs] = useState<Preferences>({ language: "am", topics: [] });
+  const [profile, setProfile] = useState<Profile | null>(null);
   const changed = useRef(false);
 
   const keep = (next: Preferences) => {
@@ -159,7 +222,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setPrefs(readLocal());
     if (!telegram()) return;
     signIn()
-      .then(({ preferences }) => {
+      .then(({ user, preferences }) => {
+        setProfile(user);
         if (!changed.current) keep(preferences); // a tap made meanwhile wins
       })
       .catch(() => {}); // the phone's own copy still works
@@ -192,6 +256,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         topics: prefs.topics,
         setTopics: (topics) => change({ topics }),
         t: TEXT[prefs.language],
+        profile,
+        setProfile,
       }}
     >
       {children}
@@ -216,7 +282,7 @@ export function timeAgo(iso: string, lang: Lang): string {
 /** Today in Addis Ababa, in the Ethiopian calendar for Amharic. */
 export const today = (lang: Lang) =>
   new Intl.DateTimeFormat(lang === "am" ? "am-ET-u-ca-ethiopic" : "en-GB", {
-    weekday: "long",
+    weekday: lang === "am" ? "long" : "short",
     day: "numeric",
     month: "long",
     timeZone: "Africa/Addis_Ababa",

@@ -1,6 +1,7 @@
 type WebApp = {
   initData: string;
   initDataUnsafe?: { start_param?: string }; // only used to choose a screen, never to trust a user
+  requestWriteAccess?(cb: (allowed: boolean) => void): void;
   colorScheme: "light" | "dark";
   onEvent(name: "themeChanged", cb: () => void): void;
   offEvent(name: "themeChanged", cb: () => void): void;
@@ -36,6 +37,19 @@ export function openSource(url: string): boolean {
   if (/^https:\/\/t\.me\//.test(url)) app.openTelegramLink(url);
   else app.openLink(url);
   return true;
+}
+
+/** Ask the reader to let the bot message them. Old Telegram versions cannot ask. */
+export function mayMessage(): Promise<boolean> {
+  const app = telegram();
+  if (!app?.requestWriteAccess) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    try {
+      app.requestWriteAccess!(resolve);
+    } catch {
+      resolve(true);
+    }
+  });
 }
 
 /** The story a shared link asked for, once per visit. */
