@@ -8,9 +8,10 @@ import logging
 import threading
 from datetime import UTC, datetime
 
-from app import digest
+from app import digest, runtime
 from app.db import close_db, init_db, session
 from app.ingest.runner import DUE
+from app.pipeline.llm import ai_off_reason, out_of_models
 from app.pipeline.run import run_cycle
 from app.runtime import set_state
 
@@ -36,10 +37,29 @@ def _any_source_due() -> bool:
         )
 
 
+def _work_left() -> bool:
+    """Reports to group, summaries or views still to do, for example after a restart. Only while
+    the AI can be asked: otherwise the next due source is soon enough."""
+    if ai_off_reason() or out_of_models():
+        return False
+    s = runtime.load()
+    with session() as conn:
+        return conn.execute(
+            """SELECT EXISTS (SELECT 1 FROM items i WHERE NOT EXISTS
+                              (SELECT 1 FROM story_items si WHERE si.item_id = i.id))
+                   OR (%s AND EXISTS (SELECT 1 FROM stories WHERE summary_status = 'pending'
+                              AND NOT hidden AND updated_at > now() - interval '3 days'))
+                   OR (%s AND EXISTS (SELECT 1 FROM stories WHERE views_status = 'pending'
+                              AND summary_status = 'ok' AND search_en IS NOT NULL
+                              AND is_news AND NOT hidden)) AS yes""",
+            (s.summaries_per_cycle > 0, s.show_views),
+        ).fetchone()["yes"]
+
+
 def tick() -> dict | None:
     set_state("worker_seen", {"at": datetime.now(UTC).isoformat()})
     requested = _take_request()
-    if requested is None and not _any_source_due():
+    if requested is None and not _any_source_due() and not _work_left():
         return None
     report = run_cycle(force=requested is not None)
     set_state("last_cycle", {"at": datetime.now(UTC).isoformat(), "report": report})
