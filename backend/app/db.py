@@ -3,6 +3,7 @@
 sources      registry + health of each feed          items        one row per article / post
 stories      items about the same event              story_items  which items belong to which story
 llm_calls    every AI call (tokens, time, result)    ai_audit_events  every AI answer we rejected
+users        readers: Telegram profile, choices, plan
 """
 
 from collections.abc import Iterator
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS items (
     embedding       vector,                       -- size left open until the model is final
     embedding_model text                          -- vectors of two models never mix
 );
+ALTER TABLE items ADD COLUMN IF NOT EXISTS image_url text;  -- the outlet's own picture, linked
 CREATE INDEX IF NOT EXISTS items_published_idx ON items (published_at DESC);
 CREATE INDEX IF NOT EXISTS items_hash_idx ON items (content_hash);
 
@@ -106,12 +108,37 @@ CREATE TABLE IF NOT EXISTS app_state (             -- admin settings, worker hea
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS user_preferences (
+DO $$ BEGIN  -- an earlier version called this table user_preferences
+    IF to_regclass('user_preferences') IS NOT NULL AND to_regclass('users') IS NULL THEN
+        ALTER TABLE user_preferences RENAME TO users;
+    END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS users (
     telegram_user_id  bigint PRIMARY KEY,
     language          text NOT NULL DEFAULT 'am' CHECK (language IN ('am','en')),
     topics            text[] NOT NULL DEFAULT '{}',
     updated_at        timestamptz NOT NULL DEFAULT now()
 );
+
+-- Sent by Telegram at sign-in:
+ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url text;
+-- Optional, typed by the reader:
+ALTER TABLE users ADD COLUMN IF NOT EXISTS city text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS occupation text NOT NULL DEFAULT '';
+-- Subscription. Plus without an end date does not expire.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan text NOT NULL DEFAULT 'free'
+    CHECK (plan IN ('free','plus'));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_requested_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS digest boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS digest_hour smallint NOT NULL DEFAULT 8; -- Addis Ababa
+ALTER TABLE users ADD COLUMN IF NOT EXISTS digest_sent_on date;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS ask_log (               -- for the daily limit; questions are not kept
     telegram_user_id  bigint NOT NULL,

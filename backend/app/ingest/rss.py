@@ -4,9 +4,17 @@ import calendar
 from datetime import UTC, datetime
 
 import feedparser
+from bs4 import BeautifulSoup
 
 from app.ingest.filters import skip_reason
-from app.ingest.normalize import RawItem, clean_text, detect_lang, make_excerpt, to_utc_iso
+from app.ingest.normalize import (
+    RawItem,
+    clean_text,
+    detect_lang,
+    image_link,
+    make_excerpt,
+    to_utc_iso,
+)
 
 
 def _entry_date(entry) -> str:
@@ -15,6 +23,21 @@ def _entry_date(entry) -> str:
         if parsed:
             return to_utc_iso(datetime.fromtimestamp(calendar.timegm(parsed), tz=UTC))
     return to_utc_iso(entry.get("published") or entry.get("updated"))
+
+
+def _entry_image(entry) -> str | None:
+    """The picture the feed offers: a media tag, an attachment, or the first one in the text."""
+    media = entry.get("media_content", []) + entry.get("media_thumbnail", [])
+    for m in media + entry.get("enclosures", []):
+        kind = m.get("type") or m.get("medium") or "image"
+        if kind.startswith("image") and (link := image_link(m.get("url") or m.get("href"))):
+            return link
+    bodies = [c.get("value", "") for c in entry.get("content", [])] + [entry.get("summary", "")]
+    for img in BeautifulSoup(" ".join(bodies), "html.parser").find_all("img", src=True):
+        tiny = img.get("width") in ("0", "1") or img.get("height") in ("0", "1")  # a tracker
+        if not tiny and (link := image_link(img["src"])):
+            return link
+    return None
 
 
 def parse_feed(source_id: str, content: bytes, lang: str) -> list[RawItem]:
@@ -39,6 +62,7 @@ def parse_feed(source_id: str, content: bytes, lang: str) -> list[RawItem]:
                 excerpt=excerpt,
                 published_at=_entry_date(entry),
                 lang=detect_lang(f"{title} {excerpt}", default=lang),
+                image=_entry_image(entry),
             )
         )
     return items

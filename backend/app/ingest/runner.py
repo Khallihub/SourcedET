@@ -56,9 +56,10 @@ def store_items(conn, publisher: str, items: list[RawItem]) -> int:
     new = 0
     for it in items:
         cur = conn.execute(
-            """INSERT INTO items (source_id, url, content_hash, title, excerpt, lang, published_at)
+            """INSERT INTO items (source_id, url, content_hash, title, excerpt, lang, published_at,
+                                  image_url)
                SELECT %(source_id)s, %(url)s, %(hash)s, %(title)s, %(excerpt)s, %(lang)s,
-                      %(at)s::timestamptz
+                      %(at)s::timestamptz, %(image)s
                WHERE NOT EXISTS (
                    SELECT 1 FROM items WHERE content_hash = %(hash)s
                    AND published_at BETWEEN %(at)s::timestamptz - interval '3 days'
@@ -72,9 +73,15 @@ def store_items(conn, publisher: str, items: list[RawItem]) -> int:
                 "excerpt": it.excerpt,
                 "lang": it.lang,
                 "at": it.published_at,
+                "image": it.image,
             },
         )
         new += cur.rowcount
+        if it.image and not cur.rowcount:  # picture links expire, so keep the newest one
+            conn.execute(
+                "UPDATE items SET image_url=%s WHERE url=%s AND image_url IS DISTINCT FROM %s",
+                (it.image, it.url, it.image),
+            )
     return new
 
 

@@ -13,7 +13,14 @@ from bs4 import BeautifulSoup
 
 from app.ingest import fetch
 from app.ingest.filters import skip_reason
-from app.ingest.normalize import RawItem, clean_text, detect_lang, make_excerpt, to_utc_iso
+from app.ingest.normalize import (
+    RawItem,
+    clean_text,
+    detect_lang,
+    image_link,
+    make_excerpt,
+    to_utc_iso,
+)
 from app.ingest.rss import parse_feed
 from app.ingest.telegram import parse_channel_html
 
@@ -114,6 +121,7 @@ class WebPage:
                     excerpt=excerpt,
                     published_at=to_utc_iso(meta("article:published_time")),
                     lang=detect_lang(f"{title} {excerpt}", default=src["lang"]),
+                    image=image_link(meta("og:image"), url),
                 )
             )
         return items

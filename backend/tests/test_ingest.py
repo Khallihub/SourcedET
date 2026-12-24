@@ -85,3 +85,58 @@ def test_same_outlet_repeat_is_dropped_but_other_outlets_are_kept(add_item):
     assert add_item("Capital", "𝗘𝘁𝗵𝗶𝗼𝗽𝗶𝗮 finalizes $1B Eurobond!") == 0
     assert add_item("Fortune", "Ethiopia finalizes $1B eurobond") == 1
     assert add_item("Capital", "Ethiopia finalizes $1B eurobond", at="2026-12-10T05:00:00Z") == 1
+
+
+@pytest.mark.parametrize(
+    ("raw", "kept"),
+    [
+        ("https://cdn.example.com/a.jpg", True),
+        ("/a.jpg", True),  # relative to the page
+        ("http://cdn.example.com/a.jpg", False),
+        ("javascript:alert(1)", False),
+        ("data:image/png;base64,AAAA", False),
+        ("", None),
+    ],
+)
+def test_only_https_pictures_are_linked(raw, kept):
+    from app.ingest.normalize import image_link
+
+    if kept is not None:
+        assert bool(image_link(raw, "https://example.com/news/1")) == kept
+    assert image_link("") is None
+
+
+def test_pictures_from_telegram_and_rss():
+    from app.ingest.rss import parse_feed
+
+    post = """<div class="tgme_widget_message" data-post="c/1">
+      <a class="tgme_widget_message_photo_wrap"
+         style="width:800px;background-image:url('https://cdn4.telesco.pe/file/x.jpg')"></a>
+      <div class="tgme_widget_message_text">National Bank issues a new directive today</div>
+    </div>"""
+    assert parse_channel_html("t", "c", post, "en")[0].image == "https://cdn4.telesco.pe/file/x.jpg"
+    feed = b"""<rss version="2.0"><channel><title>x</title><item><title>Coffee exports rise</title>
+      <link>https://a.example/1</link>
+      <description>&lt;img src="https://a.example/p.gif" width="1"/&gt;
+      &lt;img src="https://a.example/2.jpg"/&gt; Text</description></item></channel></rss>"""
+    assert parse_feed("r", feed, "en")[0].image == "https://a.example/2.jpg"
+
+
+def test_a_newer_picture_link_replaces_the_old_one(client, add_item, stories, db):
+    from app import runtime
+    from app.ingest.normalize import RawItem
+    from app.ingest.runner import store_items
+
+    add_item("Fana", "Coffee exports rise")
+    stories()
+    at = to_utc_iso(None)
+    for n in (1, 2):
+        item = RawItem("fana", "https://a/1", "Coffee exports rise", "", at, "en",
+                       f"https://p.example/{n}.jpg")
+        with db() as conn:
+            assert store_items(conn, "Fana", [item]) == 0
+    image = {"url": "https://p.example/2.jpg", "source": "Fana"}
+    assert client.get("/api/v1/feed").json()["stories"][0]["image"] == image
+    runtime.save(runtime.RuntimeSettings(show_images=False))
+    assert client.get("/api/v1/feed").json()["stories"][0]["image"] is None
+    assert client.get("/api/v1/clusters/1").json()["items"][0]["image_url"] is None

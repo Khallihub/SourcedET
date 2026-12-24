@@ -8,6 +8,7 @@ import logging
 import threading
 from datetime import UTC, datetime
 
+from app import digest
 from app.db import close_db, init_db, session
 from app.pipeline.run import run_cycle
 from app.runtime import set_state
@@ -51,6 +52,10 @@ def loop(stop: threading.Event) -> None:
             tick()
         except Exception:  # noqa: BLE001 — the loop must survive any single bad cycle
             log.exception("worker cycle failed")
+        try:
+            digest.send_due()
+        except Exception:  # noqa: BLE001 — news collection must not depend on messages
+            log.exception("daily digest failed")
         stop.wait(TICK_SECONDS)
 
 

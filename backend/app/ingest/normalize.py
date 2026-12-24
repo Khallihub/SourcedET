@@ -6,6 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from urllib.parse import urljoin, urlsplit
 
 from dateutil import parser as dateparser
 
@@ -27,6 +28,18 @@ class RawItem:
     excerpt: str
     published_at: str  # ISO-8601 UTC
     lang: str
+    image: str | None = None  # a link to the outlet's own picture; we never copy it
+
+
+def image_link(url: str | None, base: str = "") -> str | None:
+    """A picture address we can show, or None. Only https: the app itself is on https."""
+    url = urljoin(base, (url or "").strip())
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    ok = parts.scheme == "https" and "." in (parts.hostname or "") and len(url) <= 1000
+    return url if ok and not re.search(r"[\s\"'<>\\]", url) else None
 
 
 def clean_text(text: str | None) -> str:

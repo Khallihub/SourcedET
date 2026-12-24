@@ -8,7 +8,14 @@ import re
 from bs4 import BeautifulSoup
 
 from app.ingest.filters import skip_reason
-from app.ingest.normalize import RawItem, clean_text, detect_lang, make_excerpt, to_utc_iso
+from app.ingest.normalize import (
+    RawItem,
+    clean_text,
+    detect_lang,
+    image_link,
+    make_excerpt,
+    to_utc_iso,
+)
 
 TITLE_MAX = 140
 MIN_TEXT = 25
@@ -62,6 +69,14 @@ def _post_text(text_el) -> str:
     return text_el.get_text("").strip()
 
 
+def _post_image(msg) -> str | None:
+    """The post's photo, or the still of its video. Telegram puts both in a style attribute."""
+    el = msg.select_one(".tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb")
+    style = el.get("style", "") if el else ""
+    found = re.search(r"background-image:\s*url\(['\"]?([^'\")]+)", style)
+    return image_link(found.group(1)) if found else None
+
+
 def parse_channel_html(source_id: str, channel: str, html: str, lang: str) -> list[RawItem]:
     soup = BeautifulSoup(html, "html.parser")
     items: list[RawItem] = []
@@ -87,6 +102,7 @@ def parse_channel_html(source_id: str, channel: str, html: str, lang: str) -> li
                 excerpt=make_excerpt(body),
                 published_at=to_utc_iso(time_el.get("datetime") if time_el else None),
                 lang=detect_lang(text, default=lang),
+                image=_post_image(msg),
             )
         )
     return items

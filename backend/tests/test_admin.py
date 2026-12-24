@@ -17,7 +17,7 @@ def test_every_admin_endpoint_needs_the_secret(client):
     from app.api.admin import router
 
     for route in router.routes:
-        path = route.path.format(source_id="x", story_id=1, item_id=1)
+        path = route.path.format(source_id="x", story_id=1, item_id=1, user_id=1)
         for method in route.methods:
             assert client.request(method, path).status_code == 403, f"{method} {path}"
 

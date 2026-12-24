@@ -30,6 +30,9 @@ class RuntimeSettings(BaseModel):
     ask_enabled: bool = True
     ask_min_similarity: float = Field(0.18, ge=0, le=1)
     ask_per_user_per_day: int = Field(20, ge=0, le=500)
+    # Subscription
+    plus_ask_per_day: int = Field(100, ge=0, le=1000)
+    plus_price_birr: int = Field(0, ge=0, le=100_000)  # per month, 0 = not shown
     # Grouping
     sim_ask_llm: Annotated[float, Field(ge=0, le=1)] = _env("sim_ask_llm")
     sim_auto_merge: Annotated[float, Field(ge=0, le=1)] = _env("sim_auto_merge")
@@ -37,6 +40,7 @@ class RuntimeSettings(BaseModel):
     # Feed
     story_max_age_days: int = Field(14, ge=1, le=90)
     source_quiet_hours: int = Field(48, ge=1, le=720)
+    show_images: bool = True
     topics: list[str] = Field(default_factory=lambda: list(TOPICS))  # shown, in this order
     blocked_words: list[Word] = Field(default_factory=list, max_length=200)
 

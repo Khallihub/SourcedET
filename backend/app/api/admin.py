@@ -8,7 +8,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app import runtime
+from app import runtime, users
 from app.api.auth import admin
 from app.db import session
 from app.ingest.plugins import PLUGINS
@@ -74,6 +74,16 @@ def overview():
                       (SELECT count(*) FROM stories WHERE summary_status='ok') AS summarised,
                       (SELECT count(*) FROM (SELECT 1 FROM story_items GROUP BY story_id
                                              HAVING count(*) > 1) g) AS grouped,
+                      (SELECT count(*) FROM items
+                       WHERE published_at > now() - interval '1 day') AS items_24h,
+                      (SELECT count(*) FROM stories
+                       WHERE updated_at > now() - interval '1 day') AS stories_24h,
+                      (SELECT count(*) FROM stories WHERE summary_status='fallback') AS fallbacks,
+                      (SELECT count(*) FROM sources WHERE enabled) AS sources_on,
+                      (SELECT count(*) FROM sources WHERE enabled AND status='ok') AS sources_ok,
+                      (SELECT count(*) FROM users) AS users,
+                      (SELECT count(*) FROM users WHERE plus_requested_at IS NOT NULL)
+                          AS plus_requests,
                       (SELECT count(*) FROM llm_calls
                        WHERE created_at > now() - interval '1 day') AS ai_calls_24h,
                       (SELECT outcome = 'error' FROM llm_calls ORDER BY id DESC LIMIT 1)
@@ -81,10 +91,11 @@ def overview():
         ).fetchone()
         rejected = conn.execute(
             """SELECT id, stage, story_id, issue, created_at FROM ai_audit_events
-               ORDER BY id DESC LIMIT 20"""
+               ORDER BY id DESC LIMIT 50"""
         ).fetchall()
     return {
         **counts,
+        "daily_ai_budget_usd": runtime.load().daily_ai_budget_usd,
         "ai_off_reason": ai_off_reason(),
         "ai_spent_today_usd": round(spent_today_usd(), 4),
         "worker_seen": runtime.get_state("worker_seen"),
@@ -106,7 +117,10 @@ def list_sources():
     quiet = runtime.load().source_quiet_hours
     with session() as conn:
         rows = conn.execute(
-            """SELECT s.*, count(i.id) AS item_count, max(i.published_at) AS newest_item_at,
+            """SELECT s.*, count(i.id) AS item_count,
+                      count(i.id) FILTER (WHERE i.published_at > now() - interval '1 day')
+                          AS items_24h,
+                      max(i.published_at) AS newest_item_at,
                       coalesce(max(i.published_at) < now() - make_interval(hours => %s), false)
                           AS quiet
                FROM sources s LEFT JOIN items i ON i.source_id=s.id
@@ -247,6 +261,37 @@ def split_story(story_id: int, item_id: int):
         )
         _rebuild_stories(conn, [story_id])
     return {"id": new_id}
+
+
+@router.get("/users")
+def list_users(
+    q: Annotated[str, Query(max_length=60)] = "",
+    show: Literal["all", "plus", "requests", "blocked"] = "all",
+):
+    return users.search(q.strip().removeprefix("@"), show)
+
+
+class UserPatch(BaseModel):
+    plan: Literal["free", "plus"] | None = None
+    plus_days: int | None = Field(30, ge=1, le=3650)  # null = no end date
+    blocked: bool | None = None
+
+
+@router.patch("/users/{user_id}")
+def change_user(user_id: int, body: UserPatch):
+    if not users.profile(user_id):
+        raise HTTPException(404, "user not found")
+    if body.plan:
+        users.set_plan(user_id, body.plan, body.plus_days)
+    if body.blocked is not None:
+        users.set_blocked(user_id, body.blocked)
+    return users.profile(user_id)
+
+
+@router.delete("/users/{user_id}")
+def remove_user(user_id: int):
+    users.delete(user_id)
+    return {"deleted": True}
 
 
 @router.get("/settings")

@@ -5,9 +5,9 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
-from app import runtime
+from app import runtime, users
 from app.api.auth import TelegramUser
 from app.db import session
 from app.pipeline import ask as ask_news
@@ -23,7 +23,13 @@ STALE = """(s.enabled AND (s.status = 'error' OR s.last_ok_at < now()
 @router.get("/config")
 def app_config():
     s = runtime.load()
-    return {"topics": s.topics, "ask_enabled": s.ask_enabled}
+    return {
+        "topics": s.topics,
+        "ask_enabled": s.ask_enabled,
+        "free_ask_per_day": s.ask_per_user_per_day,
+        "plus_ask_per_day": s.plus_ask_per_day,
+        "plus_price_birr": s.plus_price_birr,
+    }
 
 
 @router.get("/health/sources")
@@ -54,7 +60,8 @@ def feed(
         "NOT st.hidden",
         "st.updated_at > now() - make_interval(days => %(days)s)",
     ]
-    args: dict = {"limit": limit + 1, "days": runtime.load().story_max_age_days}
+    s = runtime.load()
+    args: dict = {"limit": limit + 1, "days": s.story_max_age_days, "images": s.show_images}
     if wanted := [t for t in topics.split(",") if t]:
         where.append("st.topic = ANY(%(topics)s)")
         args["topics"] = wanted
@@ -66,7 +73,7 @@ def feed(
         SELECT st.id, st.headline, st.title_en, st.title_am,
                regexp_replace(st.summary_en, '\\s*\\[\\d+\\]', '', 'g') AS summary_en,
                regexp_replace(st.summary_am, '\\s*\\[\\d+\\]', '', 'g') AS summary_am,
-               st.summary_status, st.topic, st.updated_at, src.sources, src.langs
+               st.summary_status, st.topic, st.updated_at, src.sources, src.langs, pic.image
         FROM stories st
         CROSS JOIN LATERAL (
             SELECT json_agg(json_build_object('publisher', publisher, 'url', url)
@@ -77,6 +84,13 @@ def feed(
                   JOIN sources s ON s.id = i.source_id
                   WHERE si.story_id = st.id ORDER BY s.publisher, i.published_at) one_each
         ) src
+        LEFT JOIN LATERAL (
+            SELECT json_build_object('url', i.image_url, 'source', s.publisher) AS image
+            FROM story_items si JOIN items i ON i.id = si.item_id
+            JOIN sources s ON s.id = i.source_id
+            WHERE si.story_id = st.id AND i.image_url IS NOT NULL AND %(images)s
+            ORDER BY i.published_at LIMIT 1
+        ) pic ON true
         WHERE {" AND ".join(where)}"""
     with session() as conn:
         rows = conn.execute(
@@ -117,11 +131,12 @@ def cluster(story_id: int):
             raise HTTPException(404, "story not found")
         items = conn.execute(
             f"""SELECT i.id, i.title, i.excerpt, i.url, i.lang, i.published_at,
+                       CASE WHEN %s THEN i.image_url END AS image_url,
                        s.publisher AS source, s.type AS via, coalesce({STALE}, false) AS stale
                 FROM story_items si JOIN items i ON i.id=si.item_id
                 JOIN sources s ON s.id=i.source_id
                 WHERE si.story_id=%s ORDER BY i.published_at""",
-            (story_id,),
+            (runtime.load().show_images, story_id),
         ).fetchall()
     return {**story, "items": items}
 
@@ -134,7 +149,7 @@ class Preferences(BaseModel):
 def _read_preferences(user_id: int) -> Preferences:
     with session() as conn:
         row = conn.execute(
-            "SELECT language, topics FROM user_preferences WHERE telegram_user_id=%s", (user_id,)
+            "SELECT language, topics FROM users WHERE telegram_user_id=%s", (user_id,)
         ).fetchone()
     return Preferences(**row) if row else Preferences()
 
@@ -142,7 +157,7 @@ def _read_preferences(user_id: int) -> Preferences:
 @router.post("/auth/telegram")
 def auth_telegram(user: TelegramUser):
     return {
-        "user": {"id": user["id"], "first_name": user.get("first_name", "")},
+        "user": users.sign_in(user),
         "preferences": _read_preferences(user["id"]),
     }
 
@@ -156,12 +171,64 @@ def get_preferences(user: TelegramUser) -> Preferences:
 def put_preferences(body: Preferences, user: TelegramUser) -> Preferences:
     with session() as conn:
         conn.execute(
-            """INSERT INTO user_preferences (telegram_user_id, language, topics)
+            """INSERT INTO users (telegram_user_id, language, topics)
                VALUES (%s, %s, %s) ON CONFLICT (telegram_user_id) DO UPDATE
                SET language=excluded.language, topics=excluded.topics, updated_at=now()""",
             (user["id"], body.language, body.topics),
         )
     return body
+
+
+Optional = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+
+
+class ProfileIn(BaseModel):
+    """What a reader may add. All of it is optional; the rest comes from Telegram."""
+
+    city: Optional = ""
+    occupation: Optional = ""
+    digest: bool = False
+    digest_hour: Annotated[int, Field(ge=0, le=23)] = 8
+
+
+@router.get("/me")
+def me(user: TelegramUser):
+    return users.profile(user["id"]) or users.sign_in(user)
+
+
+@router.put("/me")
+def update_me(body: ProfileIn, user: TelegramUser):
+    current = users.profile(user["id"]) or users.sign_in(user)
+    if body.digest and current["plan"] != "plus":
+        raise HTTPException(403, "The daily digest is part of Plus")
+    with session() as conn:
+        conn.execute(
+            """UPDATE users SET city=%(city)s, occupation=%(occupation)s, digest=%(digest)s,
+                      digest_hour=%(digest_hour)s, updated_at=now()
+               WHERE telegram_user_id=%(id)s""",
+            {**body.model_dump(), "id": user["id"]},
+        )
+    return users.profile(user["id"])
+
+
+@router.post("/me/plus")
+def ask_for_plus(user: TelegramUser):
+    """Leaves a request for the admin. No money moves here."""
+    if not users.profile(user["id"]):
+        users.sign_in(user)
+    with session() as conn:
+        conn.execute(
+            """UPDATE users SET plus_requested_at=coalesce(plus_requested_at, now())
+               WHERE telegram_user_id=%s AND NOT blocked""",
+            (user["id"],),
+        )
+    return users.profile(user["id"])
+
+
+@router.delete("/me")
+def delete_me(user: TelegramUser):
+    users.delete(user["id"])
+    return {"deleted": True}
 
 
 class Question(BaseModel):
@@ -171,7 +238,11 @@ class Question(BaseModel):
 
 @router.post("/ask")
 def ask(body: Question, user: TelegramUser):
-    allowed = runtime.load().ask_per_user_per_day
+    s, reader = runtime.load(), users.profile(user["id"])
+    if reader and reader["blocked"]:
+        raise HTTPException(403, "This account cannot ask questions")
+    plus = reader is not None and reader["plan"] == "plus"
+    allowed = s.plus_ask_per_day if plus else s.ask_per_user_per_day
     with session() as conn:
         # Counted before answering, so quick repeats cannot slip past the limit.
         conn.execute("SELECT pg_advisory_xact_lock(724003, hashint8(%s))", (user["id"],))
