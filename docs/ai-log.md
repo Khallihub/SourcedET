@@ -18,6 +18,10 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | A design mock-up gave 24 December as ታኅሣሥ 14 | Comparing it with the Ethiopian calendar | The app works the date out itself: ታኅሣሥ 15 |
 | The first news pictures included blank video stills from the outlets' own posts | Looking at the real feed after the tests had passed | Only photos are used now |
 | Gemini joined "A message from the Prime Minister" (no content) with a different outlet's quote from him, 1 of its first 4 groups | Reading every group by hand | Split it; the judge must now see what happened in both reports (prompts v5) |
+| Put Arabic, Korean or Chinese letters inside Amharic, or wrote the Amharic part in English: 7 of 97 published summaries. The AI fact checker had passed all of them | Reading live answers, where a Turkish word stood in an Amharic sentence | Plain code now checks the language of every summary and answer (`pipeline/language.py`), with one retry; the 7 were taken down |
+| Answered an English question in Amharic | The same live reading | The question's language is named in the request and checked in the answer |
+| Declined "What is the latest news?", because the question is close to no single report | Testing on the live server like a first-time reader | General questions are answered from the day's main stories (prompts v6) |
+| Its phone filter knew only 09 numbers: 07 mobiles, landlines and emails would have been stored | Comparing the code with a production checklist | All forms are hidden, with prices, years and reference numbers as counter-examples in the tests |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
