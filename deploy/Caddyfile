@@ -6,7 +6,7 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	@api path /api/* /health
+	@api path /api/* /health /readyz
 	handle @api {
 		reverse_proxy api:8000
 	}

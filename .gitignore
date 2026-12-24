@@ -13,3 +13,4 @@ out/
 .vercel/
 .DS_Store
 next-env.d.ts
+backups/

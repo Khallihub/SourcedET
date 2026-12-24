@@ -28,6 +28,6 @@ services:
     restart: unless-stopped
     environment: {DOMAIN: "${DOMAIN}"}
     ports: ["80:80", "443:443", "443:443/udp"]
-    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    volumes: ["./deploy:/etc/caddy:ro", "caddy:/data"]
 volumes:
   caddy:
