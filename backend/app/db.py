@@ -36,6 +36,7 @@ ALTER TABLE sources ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT tr
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS fetch_minutes integer NOT NULL DEFAULT 10;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS link_selector text;
 ALTER TABLE sources ADD COLUMN IF NOT EXISTS last_fetched_at timestamptz;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS failures integer NOT NULL DEFAULT 0; -- in a row
 
 CREATE TABLE IF NOT EXISTS items (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

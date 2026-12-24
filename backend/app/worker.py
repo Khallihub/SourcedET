@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from app import digest
 from app.db import close_db, init_db, session
+from app.ingest.runner import DUE
 from app.pipeline.run import run_cycle
 from app.runtime import set_state
 
@@ -30,8 +31,7 @@ def _any_source_due() -> bool:
     with session() as conn:
         return bool(
             conn.execute(
-                """SELECT 1 FROM sources WHERE enabled AND (last_fetched_at IS NULL OR
-                   last_fetched_at < now() - make_interval(mins => fetch_minutes)) LIMIT 1"""
+                f"SELECT 1 FROM sources WHERE {DUE} LIMIT 1"
             ).fetchone()
         )
 

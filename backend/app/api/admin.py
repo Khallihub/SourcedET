@@ -171,7 +171,8 @@ def update_source(source_id: str, body: SourceIn):
                       url=%(url)s, lang=%(lang)s, enabled=%(enabled)s,
                       fetch_minutes=%(fetch_minutes)s, link_selector=%(link_selector)s,
                       status=CASE WHEN url<>%(url)s OR type<>%(type)s THEN 'unknown'
-                                  ELSE status END
+                                  ELSE status END,
+                      failures=0  -- an edit may be the fix, so do not wait to try it
                WHERE id=%(id)s""",
             {**body.model_dump(), "id": source_id},
         ).rowcount

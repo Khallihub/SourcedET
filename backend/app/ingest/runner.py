@@ -17,6 +17,12 @@ from app.ingest.normalize import RawItem, content_hash
 from app.ingest.plugins import PLUGINS
 
 log = logging.getLogger("zena.ingest")
+# Due when its own interval has passed. Each failure in a row after the first doubles the wait, up
+# to six hours, so a site that is down or blocks us is left alone. One success resets it.
+DUE = """enabled AND (last_fetched_at IS NULL OR last_fetched_at < now() - greatest(
+    make_interval(mins => fetch_minutes),
+    least(interval '6 hours', make_interval(mins => fetch_minutes)
+          * power(2, least(greatest(failures - 1, 0), 10)))))"""
 SOURCES_FILE = Path(__file__).with_name("sources.yaml")
 
 
@@ -44,7 +50,7 @@ def insert_source(conn, src: dict) -> None:
 
 
 def http_client() -> httpx.Client:
-    return httpx.Client(timeout=20)
+    return httpx.Client(timeout=15)
 
 
 def fetch_source(src: dict, client: httpx.Client, known: set[str] | None = None) -> list[RawItem]:
@@ -99,7 +105,7 @@ def _run_one(src: dict, client: httpx.Client, blocked_words: list[str]) -> int |
         with session() as conn:
             new = store_items(conn, src["publisher"], _allowed(items, blocked_words))
             conn.execute(
-                """UPDATE sources SET status='ok', last_error=NULL, last_ok_at=now(),
+                """UPDATE sources SET status='ok', last_error=NULL, failures=0, last_ok_at=now(),
                    last_fetched_at=now() WHERE id=%s""",
                 (src["id"],),
             )
@@ -108,7 +114,8 @@ def _run_one(src: dict, client: httpx.Client, blocked_words: list[str]) -> int |
     except Exception as exc:  # noqa: BLE001 — one bad source must not kill the run
         with session() as conn:
             conn.execute(
-                """UPDATE sources SET status='error', last_error=%s, last_fetched_at=now()
+                """UPDATE sources SET status='error', last_error=%s, failures=failures+1,
+                   last_fetched_at=now()
                    WHERE id=%s""",
                 (f"{type(exc).__name__}: {exc}"[:500], src["id"]),
             )
@@ -122,8 +129,7 @@ def run_ingest(force: bool = True) -> dict[str, int | str]:
     blocked = runtime.load().blocked_words
     with session() as conn:
         due = conn.execute(
-            """SELECT * FROM sources WHERE enabled AND (%s OR last_fetched_at IS NULL
-               OR last_fetched_at < now() - make_interval(mins => fetch_minutes)) ORDER BY id""",
+            f"SELECT * FROM sources WHERE (enabled AND %s) OR ({DUE}) ORDER BY id",
             (force,),
         ).fetchall()
     with http_client() as client, ThreadPoolExecutor(4) as pool:
