@@ -22,7 +22,7 @@ log = logging.getLogger("zena.pipeline")
 CYCLE_LOCK = 724002
 
 
-def run_cycle() -> dict:
+def run_cycle(force: bool = True) -> dict:
     init_db()
     # Only one cycle at a time, even with two processes. Postgres frees it if we crash.
     with psycopg.connect(get_settings().database_url, autocommit=True) as lock:
@@ -30,7 +30,7 @@ def run_cycle() -> dict:
             log.info("a cycle is already running, skipping this one")
             return {"skipped": True}
         report = {
-            "ingest": run_ingest(),
+            "ingest": run_ingest(force),
             "embedded": embed_new_items(),
             "cluster": run_clustering(),
             "summaries": run_summaries(),

@@ -5,41 +5,50 @@ Run once:  python -m app.ingest.runner
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
 import yaml
 
+from app import runtime
 from app.db import close_db, init_db, session
 from app.ingest.normalize import RawItem, content_hash
-from app.ingest.rss import fetch_rss
-from app.ingest.telegram import fetch_telegram
+from app.ingest.plugins import PLUGINS
 
 log = logging.getLogger("zena.ingest")
 SOURCES_FILE = Path(__file__).with_name("sources.yaml")
 
 
-def load_sources(include_disabled: bool = False) -> list[dict]:
-    data = yaml.safe_load(SOURCES_FILE.read_text(encoding="utf-8"))
-    return [s for s in data["sources"] if include_disabled or s.get("enabled", True)]
+def seed_sources() -> None:
+    """Fill an empty sources table from sources.yaml. After that the admin panel is in charge."""
+    data = yaml.safe_load(SOURCES_FILE.read_text(encoding="utf-8"))["sources"]
+    with session() as conn:
+        if conn.execute("SELECT 1 FROM sources LIMIT 1").fetchone() or conn.execute(
+            "SELECT 1 FROM app_state WHERE key='sources_seeded'"
+        ).fetchone():
+            return
+        for src in data:
+            insert_source(conn, src)
+        conn.execute("INSERT INTO app_state (key, value) VALUES ('sources_seeded', 'true')")
 
 
-def fetch_source(src: dict, client: httpx.Client) -> list[RawItem]:
-    if src["type"] == "rss":
-        return fetch_rss(src["id"], src["url"], src["lang"], client)
-    if src["type"] == "telegram":
-        return fetch_telegram(src["id"], src["url"], src["lang"], client)
-    raise ValueError(f"unknown source type {src['type']}")
-
-
-def _upsert_source(conn, src: dict) -> None:
+def insert_source(conn, src: dict) -> None:
     conn.execute(
-        """INSERT INTO sources (id, publisher, name, type, url, lang)
-           VALUES (%(id)s, %(publisher)s, %(name)s, %(type)s, %(url)s, %(lang)s)
-           ON CONFLICT (id) DO UPDATE SET publisher=excluded.publisher, name=excluded.name,
-               type=excluded.type, url=excluded.url, lang=excluded.lang""",
-        src,
+        """INSERT INTO sources
+               (id, publisher, name, type, url, lang, enabled, fetch_minutes, link_selector)
+           VALUES (%(id)s, %(publisher)s, %(name)s, %(type)s, %(url)s, %(lang)s, %(enabled)s,
+                   %(fetch_minutes)s, %(link_selector)s)""",
+        {"enabled": True, "fetch_minutes": 10, "link_selector": None, **src},
     )
+
+
+def http_client() -> httpx.Client:
+    return httpx.Client(timeout=20)
+
+
+def fetch_source(src: dict, client: httpx.Client, known: set[str] | None = None) -> list[RawItem]:
+    return PLUGINS[src["type"]].fetch(src, client, known or set())
 
 
 def store_items(conn, publisher: str, items: list[RawItem]) -> int:
@@ -69,37 +78,55 @@ def store_items(conn, publisher: str, items: list[RawItem]) -> int:
     return new
 
 
-def run_ingest() -> dict[str, int | str]:
-    init_db()
-    report: dict[str, int | str] = {}
-    with httpx.Client(timeout=20) as client:
-        for src in load_sources():
-            with session() as conn:
-                _upsert_source(conn, src)
-            try:
-                items = fetch_source(src, client)  # no transaction is open while we wait
-                with session() as conn:
-                    new = store_items(conn, src["publisher"], items)
-                    conn.execute(
-                        "UPDATE sources SET status='ok', last_error=NULL, last_ok_at=now() "
-                        "WHERE id=%s",
-                        (src["id"],),
-                    )
-                report[src["id"]] = new
-                log.info("ingest %s: %d fetched, %d new", src["id"], len(items), new)
-            except Exception as exc:  # noqa: BLE001 — one bad source must not kill the run
-                with session() as conn:
-                    conn.execute(
-                        "UPDATE sources SET status='error', last_error=%s WHERE id=%s",
-                        (f"{type(exc).__name__}: {exc}"[:500], src["id"]),
-                    )
-                report[src["id"]] = f"error: {exc}"
-                log.warning("ingest %s failed: %s", src["id"], exc)
-    return report
+def _allowed(items: list[RawItem], blocked_words: list[str]) -> list[RawItem]:
+    words = [w.casefold() for w in blocked_words]
+    return [i for i in items if not any(w in f"{i.title} {i.excerpt}".casefold() for w in words)]
+
+
+def _run_one(src: dict, client: httpx.Client, blocked_words: list[str]) -> int | str:
+    try:
+        with session() as conn:
+            rows = conn.execute("SELECT url FROM items WHERE source_id=%s", (src["id"],))
+            known = {r["url"] for r in rows}
+        items = fetch_source(src, client, known)  # no transaction is open while we wait
+        with session() as conn:
+            new = store_items(conn, src["publisher"], _allowed(items, blocked_words))
+            conn.execute(
+                """UPDATE sources SET status='ok', last_error=NULL, last_ok_at=now(),
+                   last_fetched_at=now() WHERE id=%s""",
+                (src["id"],),
+            )
+        log.info("ingest %s: %d fetched, %d new", src["id"], len(items), new)
+        return new
+    except Exception as exc:  # noqa: BLE001 — one bad source must not kill the run
+        with session() as conn:
+            conn.execute(
+                """UPDATE sources SET status='error', last_error=%s, last_fetched_at=now()
+                   WHERE id=%s""",
+                (f"{type(exc).__name__}: {exc}"[:500], src["id"]),
+            )
+        log.warning("ingest %s failed: %s", src["id"], exc)
+        return f"error: {exc}"
+
+
+def run_ingest(force: bool = True) -> dict[str, int | str]:
+    """Fetch the enabled sources that are due, or all enabled ones with force."""
+    seed_sources()
+    blocked = runtime.load().blocked_words
+    with session() as conn:
+        due = conn.execute(
+            """SELECT * FROM sources WHERE enabled AND (%s OR last_fetched_at IS NULL
+               OR last_fetched_at < now() - make_interval(mins => fetch_minutes)) ORDER BY id""",
+            (force,),
+        ).fetchall()
+    with http_client() as client, ThreadPoolExecutor(4) as pool:
+        results = pool.map(lambda src: _run_one(src, client, blocked), due)
+        return {src["id"]: result for src, result in zip(due, results, strict=True)}
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    init_db()
     for k, v in run_ingest().items():
         print(f"{k:20} {v}")
     close_db()

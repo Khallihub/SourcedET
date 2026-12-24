@@ -11,9 +11,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from psycopg.types.json import Jsonb
 
+from app import runtime
 from app.db import session
 from app.pipeline import prompts
-from app.pipeline.llm import AIUnavailable, ai_enabled, call_json
+from app.pipeline.llm import AIUnavailable, ai_off_reason, call_json
 
 log = logging.getLogger("zena.summarize")
 MAX_ITEMS_PER_STORY = 8
@@ -29,13 +30,13 @@ def _story_items(conn, story_id: int) -> list[dict]:
     ).fetchall()
 
 
-def _audit(stage: str, story_id: int | None, issue: dict) -> None:
+def audit(stage: str, story_id: int | None, issue: dict, fallback: str = "headline") -> None:
     log.info("%s rejected story %s: %s", stage, story_id, issue)
     with session() as conn:
         conn.execute(
             """INSERT INTO ai_audit_events (stage, story_id, issue, fallback_used, prompt_version)
-               VALUES (%s,%s,%s,'headline',%s)""",
-            (stage, story_id, Jsonb(issue), prompts.PROMPT_VERSION),
+               VALUES (%s,%s,%s,%s,%s)""",
+            (stage, story_id, Jsonb(issue), fallback, prompts.PROMPT_VERSION),
         )
 
 
@@ -56,13 +57,14 @@ def summarize_story(items: list[dict], story_id: int | None = None) -> dict | No
     item_ids = [it["id"] for it in items]
     cited = [i for i in draft["cited_item_ids"] if i in item_ids]
     if not cited or len(cited) != len(draft["cited_item_ids"]):
-        _audit("summarize", story_id, {"problem": "bad citations", "draft": draft})
+        audit("summarize", story_id, {"problem": "bad citations", "draft": draft})
         return None
 
     check = call_json(
         "faithfulness",
         prompts.FAITHFULNESS_SYSTEM,
-        f"{source_block}\n\n<summary_en>{draft['summary_en']}</summary_en>\n"
+        f"{source_block}\n\n<title_en>{draft['title_en']}</title_en>\n"
+        f"<title_am>{draft['title_am']}</title_am>\n<summary_en>{draft['summary_en']}</summary_en>\n"
         f"<summary_am>{draft['summary_am']}</summary_am>",
         prompts.FAITHFULNESS_SCHEMA,
     )
@@ -70,7 +72,7 @@ def summarize_story(items: list[dict], story_id: int | None = None) -> dict | No
         return None
     if not check["faithful"] or check["unsupported_claims"]:
         issue = {"unsupported_claims": check["unsupported_claims"], "draft": draft}
-        _audit("faithfulness", story_id, issue)
+        audit("faithfulness", story_id, issue)
         return None
     return draft
 
@@ -86,6 +88,8 @@ def _process(story: dict) -> str:
         "id": story["id"],
         "n": len(items),
         "status": "ok" if result else "fallback",
+        "title_en": result["title_en"] if result else None,
+        "title_am": result["title_am"] if result else None,
         "en": result["summary_en"] if result else None,
         "am": result["summary_am"] if result else None,
         "topic": result["topic"] if result else None,
@@ -94,7 +98,8 @@ def _process(story: dict) -> str:
     with session() as conn:
         # If an item joined while we were writing, leave it pending for the next cycle.
         conn.execute(
-            """UPDATE stories SET summary_en=%(en)s, summary_am=%(am)s, topic=%(topic)s,
+            """UPDATE stories SET title_en=%(title_en)s, title_am=%(title_am)s,
+                      summary_en=%(en)s, summary_am=%(am)s, topic=%(topic)s,
                       is_news=%(is_news)s, summary_status=%(status)s
                WHERE id=%(id)s AND %(n)s =
                    (SELECT least(count(*), 8) FROM story_items WHERE story_id=%(id)s)""",
@@ -103,15 +108,18 @@ def _process(story: dict) -> str:
     return values["status"]
 
 
-def run_summaries(limit: int = 20) -> dict[str, int]:
+def run_summaries() -> dict[str, int]:
     stats = {"ok": 0, "fallback": 0, "pending": 0}
-    if not ai_enabled():
+    if reason := ai_off_reason():
+        log.info("no summaries this time: %s", reason)
         return stats
+    limit = runtime.load().summaries_per_cycle
     with session() as conn:
         # Stories several outlets carry come first: they gain the most from a summary.
         work = conn.execute(
             """SELECT st.id FROM stories st JOIN story_items si ON si.story_id=st.id
-               WHERE st.summary_status='pending' AND st.updated_at > now() - interval '3 days'
+               WHERE st.summary_status='pending' AND NOT st.hidden
+                 AND st.updated_at > now() - interval '3 days'
                GROUP BY st.id ORDER BY count(*) DESC, st.updated_at DESC LIMIT %s""",
             (limit,),
         ).fetchall()

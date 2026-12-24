@@ -11,7 +11,7 @@ scroll; a wrong merge puts false information under a real outlet's name.
 
 import logging
 
-from app.config import get_settings
+from app import runtime
 from app.db import session
 from app.pipeline import prompts
 from app.pipeline.embed import get_embedder
@@ -38,9 +38,8 @@ def judge_same_story(a: dict, b: dict) -> bool:
     return bool(out and out["same_event"] and out["confidence"] != "low")
 
 
-def _candidates(conn, item: dict, model: str) -> list[dict]:
+def _candidates(conn, item: dict, model: str, s: runtime.RuntimeSettings) -> list[dict]:
     """Closest already-grouped items from other publishers, one per story."""
-    s = get_settings()
     rows = conn.execute(
         """SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, si.story_id,
                   1 - (i.embedding <=> %(vec)s) AS sim
@@ -89,7 +88,7 @@ def _assign(item: dict, match: dict | None, method: str) -> None:
 
 
 def run_clustering(limit: int = 500) -> dict[str, int]:
-    s = get_settings()
+    s = runtime.load()
     model = get_embedder().name
     stats = {"auto": 0, "llm": 0, "seed": 0}
     with session() as conn:
@@ -103,7 +102,7 @@ def run_clustering(limit: int = 500) -> dict[str, int]:
 
     for item in new_items:
         with session() as conn:
-            candidates = _candidates(conn, item, model)
+            candidates = _candidates(conn, item, model, s)
         match, method = None, "seed"
         for cand in candidates:  # best first; no transaction is open during LLM calls
             if cand["sim"] >= s.sim_auto_merge:

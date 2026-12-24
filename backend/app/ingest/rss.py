@@ -1,15 +1,12 @@
-"""RSS / Atom fetcher."""
+"""Read RSS and Atom feeds."""
 
 import calendar
 from datetime import UTC, datetime
 
 import feedparser
-import httpx
 
 from app.ingest.filters import skip_reason
 from app.ingest.normalize import RawItem, clean_text, detect_lang, make_excerpt, to_utc_iso
-
-USER_AGENT = "ZenaNewsBot/0.1 (+hackathon prototype; headline+link only)"
 
 
 def _entry_date(entry) -> str:
@@ -20,10 +17,8 @@ def _entry_date(entry) -> str:
     return to_utc_iso(entry.get("published") or entry.get("updated"))
 
 
-def fetch_rss(source_id: str, url: str, lang: str, client: httpx.Client) -> list[RawItem]:
-    resp = client.get(url, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
-    resp.raise_for_status()
-    feed = feedparser.parse(resp.content)
+def parse_feed(source_id: str, content: bytes, lang: str) -> list[RawItem]:
+    feed = feedparser.parse(content)
     if feed.bozo and not feed.entries:
         raise ValueError(f"unparseable feed: {feed.bozo_exception}")
 
@@ -31,7 +26,7 @@ def fetch_rss(source_id: str, url: str, lang: str, client: httpx.Client) -> list
     for entry in feed.entries:
         link = entry.get("link")
         title = clean_text(entry.get("title"))
-        if not link or not title:
+        if not str(link).startswith(("http://", "https://")) or not title:
             continue
         excerpt = make_excerpt(entry.get("summary") or entry.get("description"))
         if skip_reason(title, f"{title} {excerpt}"):

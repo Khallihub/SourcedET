@@ -28,19 +28,19 @@ class Settings(BaseSettings):
     embedder: str = "onnx"
     embed_model_dir: str = "~/.cache/zena-models/e5-small"
 
-    # Pipeline knobs (tune with evals/eval_cluster.py; they depend on the embedding model)
+    # Pipeline knobs (tune with evals/eval_cluster.py; they depend on the embedding model).
+    # These are first defaults: the admin panel overrides them (app/runtime.py).
     cluster_window_hours: int = 48
     sim_auto_merge: float = 0.70  # >= this: same story, no LLM call
     sim_ask_llm: float = 0.22  # between the two: the LLM judge decides
 
     # Worker
-    run_worker: bool = True  # run ingest+pipeline loop inside the API process
-    worker_interval_minutes: int = 10
+    run_worker: bool = False  # true = also run app/worker.py's loop inside the API process
 
     # API
     cors_origins: str = "http://localhost:3001"  # comma-separated
-    admin_secret: str = ""  # empty = POST /admin/ingest is switched off
-    require_telegram_auth: bool = False  # flip to True once the Mini App sends initData
+    admin_secret: str = ""  # at least 16 characters, or the admin panel stays off
+    allow_dev_auth: bool = False  # LOCAL ONLY: requests without Telegram data act as a test user
 
 
 @lru_cache

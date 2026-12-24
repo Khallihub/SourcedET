@@ -21,13 +21,20 @@ CREATE TABLE IF NOT EXISTS sources (
     id          text PRIMARY KEY,                 -- slug from sources.yaml
     publisher   text NOT NULL,                    -- one outlet can have several feeds
     name        text NOT NULL,
-    type        text NOT NULL CHECK (type IN ('rss','telegram')),
+    type        text NOT NULL,                    -- a key of ingest/plugins.py PLUGINS
     url         text NOT NULL,
     lang        text NOT NULL CHECK (lang IN ('am','en','mixed')),
     status      text NOT NULL DEFAULT 'unknown' CHECK (status IN ('ok','error','unknown')),
     last_ok_at  timestamptz,
     last_error  text
 );
+
+-- Sources are managed in the admin panel; sources.yaml only fills an empty table.
+ALTER TABLE sources DROP CONSTRAINT IF EXISTS sources_type_check;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS fetch_minutes integer NOT NULL DEFAULT 10;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS link_selector text;
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS last_fetched_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS items (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -39,7 +46,7 @@ CREATE TABLE IF NOT EXISTS items (
     lang          text NOT NULL,
     published_at  timestamptz NOT NULL,
     fetched_at    timestamptz NOT NULL DEFAULT now(),
-    embedding     vector,                         -- size left open until the model is final
+    embedding       vector,                       -- size left open until the model is final
     embedding_model text                          -- vectors of two models never mix
 );
 CREATE INDEX IF NOT EXISTS items_published_idx ON items (published_at DESC);
@@ -57,6 +64,9 @@ CREATE TABLE IF NOT EXISTS stories (
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL           -- time of the newest item in the story
 );
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_en text;  -- AI titles, shown once checked
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_am text;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false; -- by an admin
 CREATE INDEX IF NOT EXISTS stories_feed_idx ON stories (updated_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS story_items (
@@ -87,6 +97,26 @@ CREATE TABLE IF NOT EXISTS ai_audit_events (
     prompt_version  text NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS app_state (             -- admin settings, worker heartbeat, requests
+    key         text PRIMARY KEY,
+    value       jsonb NOT NULL,
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS user_preferences (
+    telegram_user_id  bigint PRIMARY KEY,
+    language          text NOT NULL DEFAULT 'am' CHECK (language IN ('am','en')),
+    topics            text[] NOT NULL DEFAULT '{}',
+    updated_at        timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS ask_log (               -- for the daily limit; questions are not kept
+    telegram_user_id  bigint NOT NULL,
+    outcome           text NOT NULL,
+    created_at        timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ask_log_user_idx ON ask_log (telegram_user_id, created_at);
 """
 
 
@@ -120,7 +150,6 @@ def init_db() -> None:
         conn.execute("SELECT pg_advisory_xact_lock(724001)")  # two processes may start together
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         conn.execute(SCHEMA)
-        conn.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS embedding_model text")
 
 
 def close_db() -> None:

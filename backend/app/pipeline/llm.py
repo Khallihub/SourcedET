@@ -13,6 +13,7 @@ from functools import lru_cache
 
 import anthropic
 
+from app import runtime
 from app.config import get_settings
 from app.db import session
 
@@ -30,8 +31,42 @@ def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
 
 
-def ai_enabled() -> bool:
-    return get_settings().llm_enabled
+# $ per million tokens (input, output). An unknown model is counted at the highest rate here.
+PRICES = {
+    "claude-opus-5-6": (4, 20),
+    "claude-sonnet-5-6": (2, 10),
+    "claude-haiku-5-5": (0.10, 0.50),
+}
+DEAREST = max(PRICES.values())
+
+
+def spent_today_usd() -> float:
+    """Estimated from logged tokens, since midnight in Addis Ababa."""
+    with session() as conn:
+        rows = conn.execute(
+            """SELECT model, coalesce(sum(input_tokens), 0) AS i,
+                      coalesce(sum(output_tokens), 0) AS o
+               FROM llm_calls WHERE created_at >=
+                   date_trunc('day', now() AT TIME ZONE 'Africa/Addis_Ababa')
+                   AT TIME ZONE 'Africa/Addis_Ababa'
+               GROUP BY model"""
+        ).fetchall()
+    total = 0.0
+    for r in rows:
+        price_in, price_out = PRICES.get(r["model"], DEAREST)
+        total += (int(r["i"]) * price_in + int(r["o"]) * price_out) / 1_000_000
+    return total
+
+
+def ai_off_reason() -> str | None:
+    if not get_settings().llm_enabled:
+        return "LLM_ENABLED is false on the server"
+    settings = runtime.load()
+    if not settings.ai_enabled:
+        return "switched off in the admin panel"
+    if spent_today_usd() >= settings.daily_ai_budget_usd:
+        return "today's AI budget is used up"
+    return None
 
 
 def _log_call(purpose: str, model: str, usage, latency_ms: int, outcome: str) -> None:
@@ -57,8 +92,8 @@ def _log_call(purpose: str, model: str, usage, latency_ms: int, outcome: str) ->
 def call_json(
     purpose: str, system: str, user: str, schema: dict, max_tokens: int = 4000
 ) -> dict | None:
-    if not ai_enabled():
-        raise AIUnavailable("LLM_ENABLED is false")
+    if reason := ai_off_reason():
+        raise AIUnavailable(reason)
     s = get_settings()
     started = time.monotonic()
     try:

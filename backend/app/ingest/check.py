@@ -1,26 +1,27 @@
-"""Probe every source in sources.yaml (enabled or not) without writing to the DB.
+"""Try every source in the database (paused ones too) without storing anything.
 
 Usage: python -m app.ingest.check
 """
 
-import httpx
-
-from app.ingest.runner import fetch_source, load_sources
+from app.db import close_db, init_db, session
+from app.ingest.runner import fetch_source, http_client, seed_sources
 
 
 def main() -> None:
-    with httpx.Client(timeout=20) as client:
-        for src in load_sources(include_disabled=True):
-            flag = "on " if src.get("enabled", True) else "off"
+    init_db()
+    seed_sources()
+    with session() as conn:
+        sources = conn.execute("SELECT * FROM sources ORDER BY id").fetchall()
+    with http_client() as client:
+        for src in sources:
+            flag = "on " if src["enabled"] else "off"
             try:
                 items = fetch_source(src, client)
                 newest = max((i.published_at for i in items), default="-")
-                langs = sorted({i.lang for i in items})
-                print(f"OK   [{flag}] {src['id']:20} {len(items):3} items  newest={newest} {langs}")
-                if items:
-                    print(f"           e.g. {items[0].title[:90]}")
+                print(f"OK   [{flag}] {src['id']:20} {len(items):3} items  newest={newest}")
             except Exception as exc:  # noqa: BLE001
                 print(f"FAIL [{flag}] {src['id']:20} {type(exc).__name__}: {str(exc)[:120]}")
+    close_db()
 
 
 if __name__ == "__main__":
