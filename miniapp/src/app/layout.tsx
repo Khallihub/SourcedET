@@ -4,7 +4,7 @@ import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Zena ዜና",
+  title: "ZenaPulse ዜና",
   description: "Ethiopian news from many outlets, each story once, with every source.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };

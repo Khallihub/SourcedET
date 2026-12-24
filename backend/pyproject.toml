@@ -1,7 +1,7 @@
 [project]
 name = "zena"
 version = "0.1.0"
-description = "Zena — Ethiopian news, grouped and summarised, inside Telegram"
+description = "ZenaPulse — Ethiopian news, grouped and summarised, inside Telegram"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

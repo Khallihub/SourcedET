@@ -1,4 +1,4 @@
-# Zena (ዜና)
+# ZenaPulse (ዜና)
 
 Ethiopian news from many outlets inside Telegram: each story once, with every source behind it.
 Built for DevFest Addis 2026, Challenge 01.

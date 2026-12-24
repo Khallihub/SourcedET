@@ -42,7 +42,7 @@ async def lifespan(app: FastAPI):
     close_db()
 
 
-app = FastAPI(title="Zena API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="ZenaPulse API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in get_settings().cors_origins.split(",")],

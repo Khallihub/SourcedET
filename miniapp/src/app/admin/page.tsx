@@ -36,7 +36,7 @@ export default function Admin() {
   return (
     <main lang="en">
       <div className="mb-4 flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold">Zena admin</h1>
+        <h1 className="text-2xl font-bold">ZenaPulse admin</h1>
         {state === "in" && (
           <button className={quiet}
             onClick={() => {
