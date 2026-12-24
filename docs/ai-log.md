@@ -46,3 +46,10 @@ a minute were blocking "same story?" checks and counting them as "no"; calls are
 **Prompts v7.** One question now decides grouping: do both reports name the same specific thing? It joins an
 outlet's repeated interviews on one issue. On 11 hand-picked real pairs (6 that belong together, 5 that do
 not) `gemini-3.5-flash-lite` got all 11 right. That is a small set, chosen by us, so read groups by hand.
+
+**A test without the API (24 Dec).** Claude, in our coding session, took the model's place on live reports. It
+judged groups, wrote five story summaries and the first "Different views" section (the constitutional
+amendment), and saved them on the live app through the same citation and language checks. The second AI
+check was not run on these: the writer checked its own work, so they say nothing about Gemini's quality.
+It also undid two wrong groups: a company's airport bid with an ambassadors' visit, and a feature
+on Afar with the Prime Minister's remarks.
