@@ -14,7 +14,7 @@ from app.config import get_settings
 log = logging.getLogger("zena.bot")
 
 WELCOME = (
-    "ሰላም! 👋 Zena brings Ethiopian business news from many outlets into one place — "
+    "ሰላም! 👋 Zena brings Ethiopian news from many outlets into one place — "
     "each story once, with all its sources.\n\n"
     "Tap the button to open today's stories."
 )
@@ -25,6 +25,7 @@ def main() -> None:
     if not s.telegram_bot_token:
         raise SystemExit("Set TELEGRAM_BOT_TOKEN in backend/.env")
     api = f"https://api.telegram.org/bot{s.telegram_bot_token}"
+    open_button = {"text": "📰 Open Zena", "web_app": {"url": s.miniapp_url}}
     offset = 0
     with httpx.Client(timeout=40) as client:
         log.info("bot polling…")
@@ -40,11 +41,7 @@ def main() -> None:
                             json={
                                 "chat_id": msg["chat"]["id"],
                                 "text": WELCOME,
-                                "reply_markup": {
-                                    "inline_keyboard": [
-                                        [{"text": "📰 Open Zena", "web_app": {"url": s.miniapp_url}}]
-                                    ]
-                                },
+                                "reply_markup": {"inline_keyboard": [[open_button]]},
                             },
                         )
             except httpx.HTTPError as exc:
@@ -54,4 +51,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # its URLs contain the bot token
     main()
