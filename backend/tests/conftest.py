@@ -59,8 +59,11 @@ def add_item(db):
 def client(db):
     from fastapi.testclient import TestClient
 
+    from app.api import protect
     from app.api.main import app
 
+    protect.requests.hits.clear()
+    protect.wrong_secrets.hits.clear()
     with TestClient(app) as c:
         yield c
 

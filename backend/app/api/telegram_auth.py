@@ -11,6 +11,7 @@ import time
 from urllib.parse import parse_qsl
 
 MAX_AGE_SECONDS = 24 * 3600
+MAX_CLOCK_SKEW = 300  # a date further ahead than this is not a real sign-in
 
 
 class InvalidInitData(Exception):
@@ -37,6 +38,6 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = MAX_AGE_SE
         int(user["id"])
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidInitData("no user or date") from exc
-    if time.time() - auth_date > max_age:
+    if not -MAX_CLOCK_SKEW <= time.time() - auth_date <= max_age:
         raise InvalidInitData("initData expired")
     return {"user": user, "auth_date": auth_date}

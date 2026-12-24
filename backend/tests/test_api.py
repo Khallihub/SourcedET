@@ -37,6 +37,12 @@ def test_expired_init_data_rejected():
         validate_init_data(make_init_data({"id": 1}, auth_date=1), BOT_TOKEN)
 
 
+def test_a_sign_in_from_the_future_is_rejected():
+    ahead = int(time.time()) + 3600
+    with pytest.raises(InvalidInitData):
+        validate_init_data(make_init_data({"id": 1}, auth_date=ahead), BOT_TOKEN)
+
+
 def test_feed_works_without_ai(client, add_item, stories):
     from app.pipeline.summarize import run_summaries
 

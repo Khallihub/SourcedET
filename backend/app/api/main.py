@@ -1,6 +1,7 @@
 """HTTP API. Run: uvicorn app.api.main:app --reload
 
 /health             quick check for the hosting platform, with totals
+/readyz             200 only when the database answers
 /items              the newest raw items
 /api/v1/...         the Mini App (app/api/public.py)
 /api/v1/admin/...   the admin panel (app/api/admin.py)
@@ -11,16 +12,20 @@ import threading
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, Query
+import psycopg
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import worker
-from app.api import admin, public
+from app.api import admin, protect, public
 from app.config import get_settings
-from app.db import close_db, init_db, session
+from app.db import close_db, get_pool, init_db, session
 from app.ingest.runner import seed_sources
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+protect.log_request_ids()
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s [%(request_id)s] %(message)s"
+)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger("zena.api")
 
@@ -43,11 +48,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ZenaPulse API", version="0.2.0", lifespan=lifespan)
-app.add_middleware(
+protect.install(app)
+app.add_middleware(  # added last, so it wraps the rest: refusals are readable in the browser too
     CORSMiddleware,
     allow_origins=[o.strip() for o in get_settings().cors_origins.split(",")],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
 app.include_router(public.router)
 app.include_router(admin.router)
@@ -64,6 +71,16 @@ def health():
                       (SELECT count(*) FROM stories WHERE summary_status='ok') AS summarised"""
         ).fetchone()
     return {"status": "ok" if counts["sources_ok"] else "degraded", **counts}
+
+
+@app.get("/readyz")
+def ready():
+    try:
+        with get_pool().connection(timeout=3) as conn:
+            conn.execute("SELECT 1 FROM stories LIMIT 1")
+    except psycopg.Error as exc:  # includes "no free connection in time"
+        raise HTTPException(503, "The database does not answer") from exc
+    return {"status": "ready"}
 
 
 @app.get("/items")
