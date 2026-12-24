@@ -69,6 +69,7 @@ export type Settings = {
   plus_ask_per_day: number;
   plus_price_birr: number;
   show_images: boolean;
+  show_views: boolean;
   sim_ask_llm: number;
   sim_auto_merge: number;
   cluster_window_hours: number;
@@ -86,6 +87,7 @@ export type AdminStory = {
   is_news: boolean;
   hidden: boolean;
   updated_at: string;
+  views_status: "none" | "pending" | "ok" | "empty";
   items: { id: number; title: string; url: string; publisher: string; similarity: number | null }[];
 };
 

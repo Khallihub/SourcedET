@@ -39,6 +39,8 @@ type StoryBase = {
   updated_at: string;
 };
 export type Story = StoryBase & { sources: { publisher: string; url: string }[]; langs: string[];
+  reports: number; // one outlet can have several, such as interviews on one issue
+  has_views: boolean;
   image: { url: string; source: string } | null; // hosted by the outlet, never by us
 };
 export type SourceItem = {
@@ -53,7 +55,21 @@ export type SourceItem = {
   via: string;
   stale: boolean;
 };
+export type View = {
+  holder_group: string;
+  stance: "supports" | "opposes" | "mixed";
+  holder_en: string;
+  holder_am: string;
+  view_en: string;
+  view_am: string;
+  publisher: string;
+  kind: string;
+  title: string;
+  url: string;
+  published_at: string;
+};
 export type StoryDetail = StoryBase & {
+  views: View[];
   differs_en: string | null;
   differs_am: string | null;
   items: SourceItem[];

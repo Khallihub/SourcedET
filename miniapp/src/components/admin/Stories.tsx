@@ -22,7 +22,7 @@ export function Stories() {
   };
   return (
     <div className="space-y-4">
-      <Head title="Stories" note="Fix a wrong group, or hide a story from readers." />
+      <Head title="Stories" note="Fix a wrong group, find different views, or hide a story from readers." />
       <form className="flex gap-2.5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -72,6 +72,17 @@ export function Stories() {
               onClick={() => act(() => call(`/stories/${s.id}`, "PATCH", { hidden: visible }))}>
               {visible ? "Hide from readers" : "Show to readers"}
             </button>
+            {visible && (
+              <button className={`${quiet} mt-3 ml-2.5`} disabled={s.views_status === "pending"}
+                onClick={() => act(() => call(`/stories/${s.id}/views`, s.views_status === "ok" ? "DELETE" : "POST"))}>
+                {{
+                  none: "Find different views",
+                  pending: "Looking for views",
+                  ok: "Remove the views",
+                  empty: "No clear views found. Try again",
+                }[s.views_status]}
+              </button>
+            )}
           </div>
         );
       })}

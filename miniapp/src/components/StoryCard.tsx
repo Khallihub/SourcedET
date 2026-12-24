@@ -34,8 +34,15 @@ export function StoryCard({ story, lead }: { story: Story; lead?: string }) {
         {!lead && story.image && <Photo url={story.image.url} className="size-[84px] flex-none rounded-xl object-cover object-[50%_20%]" />}
       </div>
       {summary && <p className="summary">{summary}</p>}
-      {story.sources.length > 1 && (
-        <p className="mt-3 text-sm font-semibold text-(--accent)">{t.outlets(story.sources.length)}</p>
+      {(story.reports > 1 || story.has_views) && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-(--accent)">
+          {story.sources.length > 1 ? (
+            <span>{t.outlets(story.sources.length)}</span>
+          ) : (
+            story.reports > 1 && <span>{t.reports(story.reports)}</span>
+          )}
+          {story.has_views && <span className="pill">{t.views}</span>}
+        </p>
       )}
       {story.image && (
         <p className="mt-2 text-xs text-(--muted)">{t.photo(story.image.source)}</p>

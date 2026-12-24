@@ -137,6 +137,13 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .title { font-weight: 600; }
+  .view-source { margin-top: 2px; font-size: 13px; }
+  .view-source a {
+    display: inline-flex; align-items: center; min-height: 44px; font-weight: 700;
+    color: var(--accent); text-decoration: none;
+  }
+  .sources li.more { margin-top: -10px; border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; }
+  .sources li:has(+ li.more) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
   .excerpt {
     margin-top: 4px; font-size: 15px; color: var(--muted);
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;

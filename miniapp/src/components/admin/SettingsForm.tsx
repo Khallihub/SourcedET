@@ -78,7 +78,7 @@ export function SettingsForm() {
         </span>
       </Field>
     ));
-  const toggle = (key: "ai_enabled" | "ask_enabled" | "show_images", label: string) => (
+  const toggle = (key: "ai_enabled" | "ask_enabled" | "show_images" | "show_views", label: string) => (
     <div className="flex min-h-11 items-center justify-between gap-3 text-[15px] font-semibold">
       {label}
       <Switch on={form[key]} label={label} onChange={(on) => set({ [key]: on })} />
@@ -131,6 +131,7 @@ export function SettingsForm() {
       <section className={box}>
         <h2 className="text-lg font-bold">Feed</h2>
         {toggle("show_images", "Show the outlets' pictures")}
+        {toggle("show_views", "Look for different views on disputed stories")}
         {numbers(FEED)}
         <fieldset>
           <legend className="mb-1 text-sm font-semibold">Topic buttons, in this order</legend>

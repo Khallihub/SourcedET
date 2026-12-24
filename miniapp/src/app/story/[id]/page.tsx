@@ -10,6 +10,7 @@ import { Icon } from "@/components/Icon";
 import { OutletMark } from "@/components/OutletMark";
 import { Photo } from "@/components/Photo";
 import { SourceLink } from "@/components/SourceLink";
+import { Views } from "@/components/Views";
 import { ApiError, getConfig, getStory, type StoryDetail } from "@/lib/api";
 import { timeAgo, timeSpan, TOPIC_COLORS, TOPICS, useLanguage } from "@/lib/i18n";
 import { shareStory, telegram } from "@/lib/telegram";
@@ -71,7 +72,9 @@ export default function StoryPage() {
   const title = story && ((lang === "am" ? story.title_am : story.title_en) ?? story.headline);
   const otherTitle = story && (lang === "am" ? story.title_en : story.title_am);
   const differs = story && (lang === "am" ? story.differs_am : story.differs_en);
-  const items = story?.items ?? [];
+  // Reports of one outlet stand together, so its interviews on one issue read as one source.
+  const order = [...new Set((story?.items ?? []).map((i) => i.source))];
+  const items = [...(story?.items ?? [])].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   const outlets = new Set(items.map((i) => i.source)).size;
   const langs = [...new Set(items.map((i) => i.lang))];
   const pictured = items.find((i) => i.image_url);
@@ -164,10 +167,11 @@ export default function StoryPage() {
             ) : (
               <p className="checked">{t.noSummary}</p>
             )}
+            <Views views={story.views} />
             <h2 className="section">{t.sources}</h2>
             <ul className="sources">
               {items.map((item, i) => (
-                <li key={item.id} id={`report-${item.id}`}>
+                <li key={item.id} id={`report-${item.id}`} className={items[i - 1]?.source === item.source ? "more" : undefined}>
                   <SourceLink url={item.url}>
                     <div className="mb-2 flex items-center gap-2.5">
                       <OutletMark name={item.source} />
