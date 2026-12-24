@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,9 +20,9 @@ class Settings(BaseSettings):
     miniapp_url: str = "https://example.vercel.app"  # public HTTPS URL of the Mini App
 
     # AI (Role 2 owns these). Empty key => AI disabled, app degrades to headlines only.
-    anthropic_api_key: str = ""
-    llm_model: str = "claude-opus-5-6"
-    llm_effort: str = "low"  # low | medium | high — tune per route with evals
+    gemini_api_key: str = ""
+    llm_model: str = "gemini-3.8-flash"
+    llm_effort: Literal["low", "medium", "high"] = "low"  # how long the model thinks
     llm_enabled: bool = True
 
     # Embeddings: "onnx" (multilingual model in embed_model_dir) or "hash" (baseline, tests)

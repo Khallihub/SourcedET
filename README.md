@@ -25,9 +25,10 @@ private people are not stored.
     npm install && cp .env.example .env.local
     npm run dev                                # http://localhost:3001
 
-Summaries and the "same story?" judge need Claude API access:
-`ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`.
-Without it the app still works, with original headlines and ungrouped stories. After adding access,
+Summaries, Ask the News and the "same story?" judge use Google Gemini. Create a key at
+https://aistudio.google.com/apikey and set `GEMINI_API_KEY` in `backend/.env`. On the free tier Google
+may use what we send, including readers' questions, to improve its products; on the paid tier it does not.
+Without a key the app still works, with original headlines and ungrouped stories. After adding one,
 run `uv run python -m app.pipeline.run --regroup`.
 
 Or run everything in containers: `docker compose --profile app up --build`.
@@ -41,9 +42,21 @@ and feed settings. `sources.yaml` only fills an empty database the first time.
 A source is a plug-in of one of three types: RSS feed, public Telegram channel, or web page. For a
 new type, add one class to `backend/app/ingest/plugins.py`; the panel offers it by itself.
 
+## Pictures
+
+A picture is a link to the outlet's own file, shown with the outlet's name. We never copy it, and
+**Settings** can switch all pictures off.
+
+## Readers, Plus and the daily digest
+
+At sign-in we store the name, username and photo link that Telegram sends. City and work are optional.
+Readers can delete all of it under **Profile and settings**. Plus gives more questions a day and a
+daily digest from the bot. The app takes no payments: a reader asks for Plus, and an admin gives it
+under **Users**. The worker sends the digest, once `TELEGRAM_BOT_TOKEN` is set.
+
 ## Telegram sign-in
 
-Reading is open to everyone. Preferences and Ask the News need a user verified with
+Reading is open to everyone. The profile and Ask the News need a user verified with
 `TELEGRAM_BOT_TOKEN`. To try them in a normal browser, set `ALLOW_DEV_AUTH=true` on your own machine
 only.
 

@@ -143,12 +143,61 @@ def test_ai_stops_at_the_daily_budget(db, monkeypatch):
     from app.pipeline import llm
 
     monkeypatch.setattr(llm.get_settings(), "llm_enabled", True)
+    monkeypatch.setattr(llm.get_settings(), "gemini_api_key", "")
+    assert "GEMINI_API_KEY" in llm.ai_off_reason()
+    monkeypatch.setattr(llm.get_settings(), "gemini_api_key", "x")
     assert llm.ai_off_reason() is None
     with db() as conn:
         conn.execute(
             """INSERT INTO llm_calls (purpose, model, input_tokens, output_tokens, outcome)
-               VALUES ('ask', 'claude-opus-5-6', 1000000, 100000, 'ok')"""
+               VALUES ('ask', 'gemini-3.8-flash', 1000000, 100000, 'ok')"""
         )
-    assert llm.spent_today_usd() == 6
-    runtime.save(runtime.RuntimeSettings(daily_ai_budget_usd=5))
+    assert llm.spent_today_usd() == 2.25
+    runtime.save(runtime.RuntimeSettings(daily_ai_budget_usd=2))
     assert "budget" in llm.ai_off_reason()
+
+
+@pytest.mark.parametrize(
+    ("reason", "text", "outcome"),
+    [
+        ("STOP", '{"a": 1}', "ok"),
+        ("STOP", '{"a": ', "invalid"),
+        ("STOP", "[1]", "invalid"),
+        ("MAX_TOKENS", '{"a": 1}', "invalid"),
+        ("SAFETY", '{"a": 1}', "refusal"),
+        (None, "", "refusal"),
+    ],
+)
+def test_only_a_finished_gemini_answer_is_used(db, monkeypatch, reason, text, outcome):
+    """Runs the real SDK against a fake server, so the request we send is checked too."""
+    import json
+
+    import httpx
+    from google import genai
+    from google.genai import types
+
+    from app.config import get_settings
+    from app.pipeline import llm
+
+    sent = {}
+
+    def google(request):
+        sent.update(json.loads(request.content), path=request.url.path)
+        parts = {"parts": [{"text": text}]}
+        found = [{"content": parts, "finishReason": reason}] if reason else []
+        usage = {"promptTokenCount": 10, "candidatesTokenCount": 5, "thoughtsTokenCount": 7}
+        return httpx.Response(200, json={"candidates": found, "usageMetadata": usage})
+
+    options = types.HttpOptions(httpx_client=httpx.Client(transport=httpx.MockTransport(google)))
+    monkeypatch.setattr(llm, "_client", lambda: genai.Client(api_key="x", http_options=options))
+    monkeypatch.setattr(get_settings(), "llm_enabled", True)
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "x")
+    schema = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
+    answer = llm.call_json("ask", "Rules", "Question", schema)
+    assert answer == ({"a": 1} if outcome == "ok" else None)
+    assert "gemini-3.8-flash" in sent["path"]
+    assert sent["generationConfig"]["responseJsonSchema"] == schema
+    assert sent["generationConfig"]["thinkingConfig"] == {"thinking_level": "LOW"}
+    with db() as conn:
+        row = conn.execute("SELECT input_tokens, output_tokens, outcome FROM llm_calls").fetchone()
+    assert (row["input_tokens"], row["output_tokens"], row["outcome"]) == (10, 12, outcome)

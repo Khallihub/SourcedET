@@ -13,13 +13,13 @@ dependencies = [
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "scikit-learn>=1.5",
-    "anthropic>=0.70",
     "python-dateutil>=2.9",
     "psycopg[binary,pool]>=3.2",
     "pgvector>=0.3",
     "onnxruntime>=1.19",
     "tokenizers>=0.20,<1",
     "numpy>=2",
+    "google-genai>=3.12.0",
 ]
 
 [dependency-groups]

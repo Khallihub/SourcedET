@@ -11,7 +11,8 @@ import logging
 import time
 from functools import lru_cache
 
-import anthropic
+from google import genai
+from google.genai import types
 
 from app import runtime
 from app.config import get_settings
@@ -25,17 +26,20 @@ class AIUnavailable(Exception):
 
 
 @lru_cache
-def _client() -> anthropic.Anthropic:
-    key = get_settings().anthropic_api_key
-    # Zero-arg client resolves ANTHROPIC_API_KEY or an `ant auth login` profile.
-    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
+def _client() -> genai.Client:
+    return genai.Client(
+        api_key=get_settings().gemini_api_key,
+        http_options=types.HttpOptions(
+            timeout=60_000,  # milliseconds
+            retry_options=types.HttpRetryOptions(attempts=3),
+        ),
+    )
 
 
 # $ per million tokens (input, output). An unknown model is counted at the highest rate here.
 PRICES = {
-    "claude-opus-5-6": (4, 20),
-    "claude-sonnet-5-6": (2, 10),
-    "claude-haiku-5-5": (0.10, 0.50),
+    "gemini-3.8-flash": (1.50, 7.50),  # the price from 1 January 2027; half that until then
+    "gemini-4-carbon": (4, 20),
 }
 DEAREST = max(PRICES.values())
 
@@ -61,6 +65,8 @@ def spent_today_usd() -> float:
 def ai_off_reason() -> str | None:
     if not get_settings().llm_enabled:
         return "LLM_ENABLED is false on the server"
+    if not get_settings().gemini_api_key:
+        return "GEMINI_API_KEY is not set on the server"
     settings = runtime.load()
     if not settings.ai_enabled:
         return "switched off in the admin panel"
@@ -79,8 +85,10 @@ def _log_call(purpose: str, model: str, usage, latency_ms: int, outcome: str) ->
                 (
                     purpose,
                     model,
-                    getattr(usage, "input_tokens", None),
-                    getattr(usage, "output_tokens", None),
+                    usage and usage.prompt_token_count,
+                    # Thinking is billed as output.
+                    usage
+                    and (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
                     latency_ms,
                     outcome,
                 ),
@@ -90,47 +98,50 @@ def _log_call(purpose: str, model: str, usage, latency_ms: int, outcome: str) ->
 
 
 def call_json(
-    purpose: str, system: str, user: str, schema: dict, max_tokens: int = 4000
+    purpose: str, system: str, user: str, schema: dict, max_tokens: int = 8000
 ) -> dict | None:
     if reason := ai_off_reason():
         raise AIUnavailable(reason)
     s = get_settings()
     started = time.monotonic()
     try:
-        response = _client().beta.messages.create(
+        response = _client().models.generate_content(
             model=s.llm_model,
-            max_tokens=max_tokens,
-            # On a policy decline the API retries on a fallback model inside the same call.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            output_config={
-                "effort": s.llm_effort,
-                "format": {"type": "json_schema", "schema": schema},
-            },
-            system=system,
-            messages=[{"role": "user", "content": user}],
+            contents=user,
+            config=types.GenerateContentConfig(
+                system_instruction=system,
+                response_mime_type="application/json",
+                response_json_schema=schema,
+                max_output_tokens=max_tokens,  # thinking counts towards this too
+                thinking_config=types.ThinkingConfig(thinking_level=s.llm_effort.upper()),
+            ),
         )
     except Exception as exc:  # the SDK has already retried what is worth retrying
         log.warning("%s: no answer (%s: %s)", purpose, type(exc).__name__, exc)
         _log_call(purpose, s.llm_model, None, _ms(started), "error")
         raise AIUnavailable(str(exc)) from exc
 
-    latency = _ms(started)
-    if response.stop_reason != "end_turn":
-        # refusal, max_tokens, schema_enforcement_failed... -> treat as "don't know"
-        outcome = "refusal" if response.stop_reason == "refusal" else "invalid"
-        log.warning("%s: unusable stop_reason=%s", purpose, response.stop_reason)
-        _log_call(purpose, response.model, response.usage, latency, outcome)
-        return None
-
-    text = next((b.text for b in reversed(response.content) if b.type == "text"), "")
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        _log_call(purpose, response.model, response.usage, latency, "invalid")
-        return None
-    _log_call(purpose, response.model, response.usage, latency, "ok")
+    data, outcome = _read(response)
+    if outcome != "ok":
+        log.warning("%s: unusable answer (%s)", purpose, outcome)
+    _log_call(purpose, s.llm_model, response.usage_metadata, _ms(started), outcome)
     return data
+
+
+def _read(response: types.GenerateContentResponse) -> tuple[dict | None, str]:
+    """Only a finished answer that is a JSON object counts. Anything else is "don't know"."""
+    if not response.candidates:
+        return None, "refusal"  # the question itself was blocked
+    reason = response.candidates[0].finish_reason
+    if reason == types.FinishReason.MAX_TOKENS:
+        return None, "invalid"  # cut off
+    if reason != types.FinishReason.STOP:
+        return None, "refusal"  # safety, blocklist, recitation...
+    try:
+        data = json.loads(response.text or "")
+    except json.JSONDecodeError:
+        return None, "invalid"
+    return (data, "ok") if isinstance(data, dict) else (None, "invalid")
 
 
 def _ms(started: float) -> int:

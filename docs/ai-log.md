@@ -16,6 +16,7 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | The admin panel said "AI: On" while every AI call was failing | Using the panel without Claude access | It now reports the failed call |
 | A browser test "passed" by finding an unrelated empty alert | The printed message was blank | Checked again against the real message |
 | A design mock-up gave 24 December as ታኅሣሥ 14 | Comparing it with the Ethiopian calendar | The app works the date out itself: ታኅሣሥ 15 |
+| The first news pictures included blank video stills from the outlets' own posts | Looking at the real feed after the tests had passed | Only photos are used now |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
@@ -28,3 +29,6 @@ and the similarity thresholds are provisional until then.
 **Prompts v4.** Summaries and answers now mark which report supports each sentence, and summaries
 say where outlets differ. The checker also looks for wrong marks and invented differences. Tested with
 stand-in AI replies only; not yet measured with the real model.
+
+**The app's AI is now Google Gemini** (`gemini-3.8-flash`), switched from Claude. Only `llm.py` and its
+settings changed. A test runs Google's real SDK against a fake server. Not yet run with a real key.
