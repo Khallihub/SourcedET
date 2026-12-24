@@ -22,10 +22,19 @@ def test_near_identical_headlines_from_two_outlets_join(add_item):
     assert group() == {"seed": 1, "auto": 1, "llm": 0}
 
 
-def test_one_outlet_is_never_grouped_with_itself(add_item):
+@pytest.mark.parametrize("same", [True, False])
+def test_one_outlet_joins_its_own_reports_only_when_the_judge_agrees(add_item, monkeypatch, same):
+    answer = {"same_event": same, "confidence": "high", "reason": ""}
+    monkeypatch.setattr(cluster, "call_json", lambda *_a, **_k: answer)
+    add_item("EBC", "Residents of Bahir Dar on the constitution amendment today")
+    add_item("EBC", "Residents of Semera on the constitution amendment today")
+    assert group() == {"seed": 2 - same, "auto": 0, "llm": int(same)}
+
+
+def test_one_outlets_near_identical_headlines_never_join_by_themselves(add_item):
     add_item("NBE", "Foreign exchange auction no 34 results")
     add_item("NBE", "Foreign exchange auction no 35 results")
-    assert group()["seed"] == 2
+    assert group()["seed"] == 2  # the AI is off here
 
 
 @pytest.mark.parametrize(
@@ -53,7 +62,7 @@ def test_unsure_pairs_join_only_on_a_confident_yes(add_item, monkeypatch, answer
 DRAFT = {
     "title_en": "T", "title_am": "ር", "summary_en": "S", "summary_am": "ማ",
     "differs_en": "", "differs_am": "",
-    "topic": "other", "is_news": True,
+    "topic": "other", "is_news": True, "disputed": False, "search_en": "rate", "search_am": "ወለድ",
 }
 
 
