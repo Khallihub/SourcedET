@@ -76,7 +76,7 @@ def answer(question: str, story_id: int | None = None) -> dict:
     source_block = prompts.render_items(reports)
     user = f"{source_block}\n\n<question>{prompts.escape(question)}</question>"
     try:
-        draft = call_json("ask", prompts.ASK_SYSTEM, user, prompts.ASK_SCHEMA)
+        draft = call_json("ask", prompts.ASK_SYSTEM, user, prompts.ASK_SCHEMA, wait=False)
         if draft is None or not draft["answerable"]:
             return declined
         by_id = {r["id"]: r for r in reports}
@@ -92,6 +92,7 @@ def answer(question: str, story_id: int | None = None) -> dict:
             prompts.ASK_CHECK_SYSTEM,
             f"{prompts.render_items(cited)}\n\n<answer>{prompts.escape(draft['answer'])}</answer>",
             prompts.FAITHFULNESS_SCHEMA,
+            wait=False,
         )
     except AIUnavailable as exc:
         log.info("ask is unavailable: %s", exc)

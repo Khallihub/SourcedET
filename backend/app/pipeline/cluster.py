@@ -10,15 +10,19 @@ scroll; a wrong merge puts false information under a real outlet's name.
 """
 
 import logging
+import time
 
 from app import runtime
 from app.db import session
 from app.pipeline import prompts
 from app.pipeline.embed import get_embedder
-from app.pipeline.llm import AIUnavailable, call_json
+from app.pipeline.llm import AIUnavailable, ai_off_reason, call_json
 
 log = logging.getLogger("zena.cluster")
 MAX_CANDIDATES = 3
+
+
+RETRY_SECONDS = (20, 60)
 
 
 def judge_same_story(a: dict, b: dict) -> bool:
@@ -29,12 +33,18 @@ def judge_same_story(a: dict, b: dict) -> bool:
         )
 
     user = f"Do these two items report the same event?\n{block('A', a)}\n{block('B', b)}"
-    try:
-        out = call_json(
-            "same_story", prompts.SAME_STORY_SYSTEM, user, prompts.SAME_STORY_SCHEMA, 2000
-        )
-    except AIUnavailable:
-        return False
+    out = None
+    for pause in (*RETRY_SECONDS, None):
+        try:
+            out = call_json(
+                "same_story", prompts.SAME_STORY_SYSTEM, user, prompts.SAME_STORY_SCHEMA
+            )
+            break
+        except AIUnavailable:
+            # A "no" here is final, so a busy moment is worth waiting out. Switched off is not.
+            if pause is None or ai_off_reason():
+                return False
+            time.sleep(pause)
     return bool(out and out["same_event"] and out["confidence"] != "low")
 
 

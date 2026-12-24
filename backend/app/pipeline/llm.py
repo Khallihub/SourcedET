@@ -8,7 +8,10 @@ Every call is logged to llm_calls for the cost model and the AI-use log.
 
 import json
 import logging
+import threading
 import time
+from collections import defaultdict, deque
+from contextlib import nullcontext
 from functools import lru_cache
 
 import httpx
@@ -46,6 +49,22 @@ DEAREST = max(PRICES.values())
 
 BUSY_SECONDS = 120  # after a busy answer, go straight to the backup model for this long
 _busy_until: dict[str, float] = {}
+_recent: dict[str, deque] = defaultdict(deque)  # when each model was last called
+_turn = threading.Lock()
+
+
+def _take_turn(model: str, wait: bool) -> None:
+    """Keep background work under the provider's rate limit. Readers' questions never wait."""
+    limit = get_settings().llm_calls_per_minute
+    with _turn if wait else nullcontext():
+        calls = _recent[model]
+        while wait and limit:
+            while calls and calls[0] < time.monotonic() - 60:
+                calls.popleft()
+            if len(calls) < limit:
+                break
+            time.sleep(max(0.1, calls[0] + 60 - time.monotonic()))
+        calls.append(time.monotonic())
 
 
 def spent_today_usd() -> float:
@@ -102,8 +121,14 @@ def _log_call(purpose: str, model: str, usage, latency_ms: int, outcome: str) ->
 
 
 def call_json(
-    purpose: str, system: str, user: str, schema: dict, max_tokens: int = 8000
+    purpose: str,
+    system: str,
+    user: str,
+    schema: dict,
+    max_tokens: int = 8000,
+    wait: bool = True,
 ) -> dict | None:
+    """`wait=False` is for a reader who is waiting for the answer."""
     if reason := ai_off_reason():
         raise AIUnavailable(reason)
     s = get_settings()
@@ -118,6 +143,7 @@ def call_json(
     if len(models) > 1 and time.monotonic() < _busy_until.get(models[0], 0):
         models = models[1:]
     for model in models:
+        _take_turn(model, wait)
         started = time.monotonic()
         try:
             response = _client().models.generate_content(model=model, contents=user, config=config)

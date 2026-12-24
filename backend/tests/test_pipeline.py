@@ -237,3 +237,38 @@ def test_a_busy_model_hands_over_to_the_backup(db, monkeypatch, status, works, a
             with pytest.raises(AIUnavailable):
                 llm.call_json("ask", "s", "u", {})
     assert calls == asked
+
+
+def test_background_work_keeps_to_the_rate_limit(monkeypatch):
+    from collections import defaultdict, deque
+
+    from app.config import get_settings
+    from app.pipeline import llm
+
+    clock = [0.0]
+    monkeypatch.setattr(llm, "_recent", defaultdict(deque))
+    monkeypatch.setattr(get_settings(), "llm_calls_per_minute", 2)
+    monkeypatch.setattr(llm.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(llm.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    for _ in range(2):
+        llm._take_turn("m", wait=True)
+    llm._take_turn("m", wait=False)  # a reader does not wait
+    assert clock[0] == 0
+    llm._take_turn("m", wait=True)
+    assert clock[0] >= 60
+
+
+def test_a_busy_judge_is_asked_again(db, monkeypatch):
+    answers = [AIUnavailable("busy"), {"same_event": True, "confidence": "high", "reason": ""}]
+
+    def fake(*_a, **_k):
+        out = answers.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    monkeypatch.setattr(cluster, "call_json", fake)
+    monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
+    monkeypatch.setattr(cluster, "RETRY_SECONDS", (0,))
+    item = {"lang": "en", "published_at": "now", "title": "t", "excerpt": ""}
+    assert cluster.judge_same_story(item, item) is True

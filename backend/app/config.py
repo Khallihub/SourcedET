@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     llm_model: str = "gemini-3.8-flash"
     llm_backup_model: str = "gemini-3.5-flash-lite"  # when the first is busy; empty = none
+    llm_calls_per_minute: int = 12  # background work; Gemini's free tier allows 15. 0 = no limit
     llm_effort: Literal["low", "medium", "high"] = "low"  # how long the model thinks
     llm_enabled: bool = True
 
