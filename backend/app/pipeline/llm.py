@@ -11,8 +11,9 @@ import logging
 import time
 from functools import lru_cache
 
+import httpx
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 
 from app import runtime
 from app.config import get_settings
@@ -30,8 +31,8 @@ def _client() -> genai.Client:
     return genai.Client(
         api_key=get_settings().gemini_api_key,
         http_options=types.HttpOptions(
-            timeout=60_000,  # milliseconds
-            retry_options=types.HttpRetryOptions(attempts=3),
+            timeout=25_000,  # milliseconds
+            retry_options=types.HttpRetryOptions(attempts=2),
         ),
     )
 
@@ -42,6 +43,9 @@ PRICES = {
     "gemini-4-carbon": (4, 20),
 }
 DEAREST = max(PRICES.values())
+
+BUSY_SECONDS = 120  # after a busy answer, go straight to the backup model for this long
+_busy_until: dict[str, float] = {}
 
 
 def spent_today_usd() -> float:
@@ -103,29 +107,40 @@ def call_json(
     if reason := ai_off_reason():
         raise AIUnavailable(reason)
     s = get_settings()
-    started = time.monotonic()
-    try:
-        response = _client().models.generate_content(
-            model=s.llm_model,
-            contents=user,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                response_mime_type="application/json",
-                response_json_schema=schema,
-                max_output_tokens=max_tokens,  # thinking counts towards this too
-                thinking_config=types.ThinkingConfig(thinking_level=s.llm_effort.upper()),
-            ),
-        )
-    except Exception as exc:  # the SDK has already retried what is worth retrying
-        log.warning("%s: no answer (%s: %s)", purpose, type(exc).__name__, exc)
-        _log_call(purpose, s.llm_model, None, _ms(started), "error")
-        raise AIUnavailable(str(exc)) from exc
+    config = types.GenerateContentConfig(
+        system_instruction=system,
+        response_mime_type="application/json",
+        response_json_schema=schema,
+        max_output_tokens=max_tokens,  # thinking counts towards this too
+        thinking_config=types.ThinkingConfig(thinking_level=s.llm_effort.upper()),
+    )
+    models = [m for m in (s.llm_model, s.llm_backup_model) if m]
+    if len(models) > 1 and time.monotonic() < _busy_until.get(models[0], 0):
+        models = models[1:]
+    for model in models:
+        started = time.monotonic()
+        try:
+            response = _client().models.generate_content(model=model, contents=user, config=config)
+            break
+        except Exception as exc:  # the SDK has already retried what is worth retrying
+            log.warning("%s: no answer from %s (%s: %s)", purpose, model, type(exc).__name__, exc)
+            _log_call(purpose, model, None, _ms(started), "error")
+            if model == models[-1] or not _busy(exc):
+                raise AIUnavailable(str(exc)) from exc
+            _busy_until[model] = time.monotonic() + BUSY_SECONDS
 
     data, outcome = _read(response)
     if outcome != "ok":
         log.warning("%s: unusable answer (%s)", purpose, outcome)
-    _log_call(purpose, s.llm_model, response.usage_metadata, _ms(started), outcome)
+    _log_call(purpose, model, response.usage_metadata, _ms(started), outcome)
     return data
+
+
+def _busy(exc: Exception) -> bool:
+    """Overloaded, over its rate limit or too slow: another model may still answer."""
+    if isinstance(exc, errors.APIError):
+        return exc.code == 429 or exc.code >= 500
+    return isinstance(exc, httpx.TransportError)
 
 
 def _read(response: types.GenerateContentResponse) -> tuple[dict | None, str]:

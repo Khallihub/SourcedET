@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     # AI (Role 2 owns these). Empty key => AI disabled, app degrades to headlines only.
     gemini_api_key: str = ""
     llm_model: str = "gemini-3.8-flash"
+    llm_backup_model: str = "gemini-3.5-flash-lite"  # when the first is busy; empty = none
     llm_effort: Literal["low", "medium", "high"] = "low"  # how long the model thinks
     llm_enabled: bool = True
 

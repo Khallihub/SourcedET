@@ -201,3 +201,39 @@ def test_only_a_finished_gemini_answer_is_used(db, monkeypatch, reason, text, ou
     with db() as conn:
         row = conn.execute("SELECT input_tokens, output_tokens, outcome FROM llm_calls").fetchone()
     assert (row["input_tokens"], row["output_tokens"], row["outcome"]) == (10, 12, outcome)
+
+
+@pytest.mark.parametrize(
+    ("status", "works", "asked"),
+    [(503, True, ["main", "backup", "backup"]), (429, True, ["main", "backup", "backup"]),
+     (400, False, ["main", "main"])],
+)
+def test_a_busy_model_hands_over_to_the_backup(db, monkeypatch, status, works, asked):
+    from google.genai import errors, types
+
+    from app.config import get_settings
+    from app.pipeline import llm
+
+    calls = []
+
+    def generate(model, **_):
+        calls.append(model)
+        if model == "main":
+            raise errors.APIError(status, {"error": {"message": "no"}})
+        part = types.Part(text='{"a": 1}')
+        found = types.Candidate(content=types.Content(parts=[part]), finish_reason="STOP")
+        return types.GenerateContentResponse(candidates=[found])
+
+    client = type("C", (), {"models": type("M", (), {"generate_content": staticmethod(generate)})})
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    monkeypatch.setattr(llm, "_busy_until", {})
+    for name, value in {"llm_enabled": True, "gemini_api_key": "x", "llm_model": "main",
+                        "llm_backup_model": "backup"}.items():
+        monkeypatch.setattr(get_settings(), name, value)
+    for _ in range(2):
+        if works:
+            assert llm.call_json("ask", "s", "u", {}) == {"a": 1}
+        else:
+            with pytest.raises(AIUnavailable):
+                llm.call_json("ask", "s", "u", {})
+    assert calls == asked
