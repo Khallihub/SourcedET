@@ -17,6 +17,11 @@ class Settings(BaseSettings):
 
     # Telegram
     telegram_bot_token: str = ""
+    telegram_api_id: int = 0
+    telegram_api_hash: str = ""
+    telegram_session_string: str = ""  # preferred for servers/Docker; falls back to session file
+    telegram_session_name: str = "session_user_listener"
+    telegram_fetch_limit: int = 20
     miniapp_url: str = "https://example.vercel.app"  # public HTTPS URL of the Mini App
 
     # AI (Role 2 owns these). Empty key => AI disabled, app degrades to headlines only.

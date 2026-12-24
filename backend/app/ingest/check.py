@@ -4,6 +4,7 @@ Usage: python -m app.ingest.check
 """
 
 from app.db import close_db, init_db, session
+from app.ingest import telegram
 from app.ingest.runner import fetch_source, http_client, seed_sources
 
 
@@ -12,7 +13,7 @@ def main() -> None:
     seed_sources()
     with session() as conn:
         sources = conn.execute("SELECT * FROM sources ORDER BY id").fetchall()
-    with http_client() as client:
+    with http_client() as client, telegram.reuse_session():
         for src in sources:
             flag = "on " if src["enabled"] else "off"
             try:

@@ -13,6 +13,7 @@ import yaml
 
 from app import runtime
 from app.db import close_db, init_db, session
+from app.ingest import telegram
 from app.ingest.normalize import RawItem, content_hash
 from app.ingest.plugins import PLUGINS
 
@@ -126,9 +127,19 @@ def run_ingest(force: bool = True) -> dict[str, int | str]:
                OR last_fetched_at < now() - make_interval(mins => fetch_minutes)) ORDER BY id""",
             (force,),
         ).fetchall()
+    tg_due = [s for s in due if s["type"] == "telegram"]
+    other_due = [s for s in due if s["type"] != "telegram"]
+    results: dict[str, int | str] = {}
     with http_client() as client, ThreadPoolExecutor(4) as pool:
-        results = pool.map(lambda src: _run_one(src, client, blocked), due)
-        return {src["id"]: result for src, result in zip(due, results, strict=True)}
+        other_future = pool.map(lambda src: _run_one(src, client, blocked), other_due)
+        if tg_due:
+            # Share one Telethon client connection sequentially across Telegram sources.
+            with telegram.reuse_session():
+                for src in tg_due:
+                    results[src["id"]] = _run_one(src, client, blocked)
+        for src, result in zip(other_due, other_future, strict=True):
+            results[src["id"]] = result
+    return {src["id"]: results[src["id"]] for src in due}
 
 
 if __name__ == "__main__":

@@ -1,13 +1,17 @@
 import time
-from pathlib import Path
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from app.ingest.filters import skip_reason
 from app.ingest.normalize import clean_text, detect_lang, make_excerpt, to_utc_iso
-from app.ingest.telegram import _title_from_text, parse_channel_html
-
-FIXTURES = Path(__file__).parent / "fixtures"
+from app.ingest.telegram import (
+    _message_url,
+    _title_from_text,
+    fetch_channel_messages,
+    message_to_item,
+)
 
 
 def test_detect_lang():
@@ -45,15 +49,97 @@ def test_rss_dates_ignore_the_server_time_zone(monkeypatch):
         time.tzset()
 
 
-def test_parse_telegram_preview():
-    html = (FIXTURES / "tg_channel.html").read_text(encoding="utf-8")
-    items = parse_channel_html("tg-test", "examplechannel", html, "am")
-    # Dropped: the photo-only post, the post with a phone number, the missing-person notice.
+def test_fetch_telegram_messages_with_mock_client(monkeypatch):
+    from app.ingest import telegram
+
+    eat = timezone(timedelta(hours=3))
+    messages = [
+        SimpleNamespace(
+            id=101,
+            raw_text="ብሔራዊ ባንክ አዲስ መመሪያ አወጣ። መመሪያው ከነገ ጀምሮ ተግባራዊ ይሆናል። ለመረጃ 0911 234 567 ይደውሉ",
+            date=datetime(2026, 12, 24, 6, 30, tzinfo=UTC),
+        ),
+        SimpleNamespace(
+            id=102,
+            raw_text=(
+                "Ethio Telecom announces new mobile data packages. Prices take effect on Monday."
+            ),
+            date=datetime(2026, 12, 24, 7, 0, tzinfo=eat),
+        ),
+        SimpleNamespace(id=103, raw_text="", date=datetime(2026, 12, 24, 7, 5, tzinfo=eat)),
+        SimpleNamespace(
+            id=104,
+            raw_text=(
+                "#MissingPerson\n"
+                "A 60-year-old person was last seen near the market on Monday morning."
+            ),
+            date=datetime(2026, 12, 24, 7, 10, tzinfo=eat),
+        ),
+        SimpleNamespace(
+            id=105,
+            raw_text=(
+                "News: Exceptional #El_Niño to prolong #Ethiopia’s drought, agency says\n\n"
+                "Rain is late in 4 regions."
+            ),
+            date=datetime(2026, 12, 24, 7, 20, tzinfo=eat),
+        ),
+    ]
+
+    class FakeClient:
+        def __init__(self):
+            self.connected = False
+
+        def is_connected(self):
+            return self.connected
+
+        async def connect(self):
+            self.connected = True
+
+        async def disconnect(self):
+            self.connected = False
+
+        async def is_user_authorized(self):
+            return True
+
+        async def get_entity(self, ref):
+            if ref == -1001234567890:
+                return SimpleNamespace(id=1234567890, username=None)
+            return SimpleNamespace(id=999, username="examplechannel")
+
+        async def iter_messages(self, entity, limit):
+            assert limit == 5
+            for msg in messages:
+                yield msg
+
+    fake = FakeClient()
+    monkeypatch.setattr(telegram, "_build_client", lambda: fake)
+
+    with telegram.reuse_session():
+        items = fetch_channel_messages("tg-test", "examplechannel", "am", limit=5)
+        private_items = fetch_channel_messages("tg-priv", "-1001234567890", "en", limit=5)
+
+    assert not fake.is_connected()
+    # Dropped: photo-only/empty (103), phone number (101), missing-person notice (104).
     assert [i.url.rsplit("/", 1)[1] for i in items] == ["102", "105"]
+    assert items[0].url == "https://t.me/examplechannel/102"
     assert items[0].lang == "en"
     assert items[0].published_at == "2026-12-24T04:00:00Z"
     assert items[1].title == "Exceptional El Niño to prolong Ethiopia’s drought, agency says"
     assert items[1].excerpt == "Rain is late in 4 regions."
+    assert private_items[0].url == "https://t.me/c/1234567890/102"
+
+
+def test_telegram_requires_credentials_and_formats_urls(monkeypatch):
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "telegram_api_id", 0)
+    monkeypatch.setattr(get_settings(), "telegram_api_hash", "")
+    with pytest.raises(RuntimeError, match="TELEGRAM_API_ID"):
+        fetch_channel_messages("tg-test", "examplechannel", "en")
+
+    assert _message_url(SimpleNamespace(id=42, username="fana"), "fana", 7) == "https://t.me/fana/7"
+    assert _message_url(SimpleNamespace(id=42, username=None), "-10042", 7) == "https://t.me/c/42/7"
+    assert message_to_item("t", "https://t.me/c/1/2", "", None, "en") is None
 
 
 @pytest.mark.parametrize(
@@ -106,15 +192,9 @@ def test_only_https_pictures_are_linked(raw, kept):
     assert image_link("") is None
 
 
-def test_pictures_from_telegram_and_rss():
+def test_pictures_from_rss():
     from app.ingest.rss import parse_feed
 
-    post = """<div class="tgme_widget_message" data-post="c/1">
-      <a class="tgme_widget_message_photo_wrap"
-         style="width:800px;background-image:url('https://cdn4.telesco.pe/file/x.jpg')"></a>
-      <div class="tgme_widget_message_text">National Bank issues a new directive today</div>
-    </div>"""
-    assert parse_channel_html("t", "c", post, "en")[0].image == "https://cdn4.telesco.pe/file/x.jpg"
     feed = b"""<rss version="2.0"><channel><title>x</title><item><title>Coffee exports rise</title>
       <link>https://a.example/1</link>
       <description>&lt;img src="https://a.example/p.gif" width="1"/&gt;

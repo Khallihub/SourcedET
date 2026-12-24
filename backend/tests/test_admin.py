@@ -43,7 +43,11 @@ def test_add_edit_and_remove_a_source(panel):
 
 @pytest.mark.parametrize(
     ("typed", "stored"),
-    [("https://t.me/s/addisstandardeng", "addisstandardeng"), ("@EBCNEWSNOW", "EBCNEWSNOW")],
+    [
+        ("https://t.me/s/addisstandardeng", "addisstandardeng"),
+        ("@EBCNEWSNOW", "EBCNEWSNOW"),
+        ("-1001234567890", "-1001234567890"),
+    ],
 )
 def test_telegram_names_are_tidied(typed, stored):
     from app.ingest.plugins import PLUGINS

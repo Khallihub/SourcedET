@@ -22,7 +22,7 @@ from app.ingest.normalize import (
     to_utc_iso,
 )
 from app.ingest.rss import parse_feed
-from app.ingest.telegram import parse_channel_html
+from app.ingest.telegram import fetch_channel_messages
 
 
 class SourcePlugin(Protocol):
@@ -58,16 +58,16 @@ class Telegram:
     label = "Telegram channel"
 
     def clean_url(self, url: str) -> str:
-        name = re.sub(r"^(https?://)?(www\.)?t\.me/(s/)?|^@", "", url.strip()).split("/")[0]
+        raw = url.strip()
+        if re.fullmatch(r"-?\d+", raw):
+            return raw
+        name = re.sub(r"^(https?://)?(www\.)?t\.me/(s/)?|^@", "", raw).split("/")[0]
         if not re.fullmatch(r"[A-Za-z]\w{3,31}", name, re.ASCII):
-            raise ValueError("Enter a public channel name, such as addisstandardeng")
+            raise ValueError("Enter a channel name (e.g. addisstandardeng) or numeric channel ID")
         return name
 
     def fetch(self, src: dict, client: httpx.Client, known: set[str]) -> list[RawItem]:
-        html = fetch.get(client, f"https://t.me/s/{src['url']}").text
-        if "tgme_widget_message" not in html:
-            raise ValueError(f"no posts found for {src['url']} (private, renamed or empty?)")
-        return parse_channel_html(src["id"], src["url"], html, src["lang"])
+        return fetch_channel_messages(src["id"], src["url"], src["lang"])
 
 
 class WebPage:
