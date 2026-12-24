@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { SourceLink } from "@/components/SourceLink";
 import { ApiError, getStory, type StoryDetail } from "@/lib/api";
 import { timeAgo, TOPICS, useLanguage } from "@/lib/i18n";
-import { openSource, telegram } from "@/lib/telegram";
+import { telegram } from "@/lib/telegram";
 
 export default function StoryPage() {
   const { id } = useParams<{ id: string }>();
@@ -77,7 +78,9 @@ export default function StoryPage() {
             {topic && <span>{topic}</span>}
             <time dateTime={story.updated_at}>{timeAgo(story.updated_at, lang)}</time>
           </p>
-          <h1 className="headline">{story.headline}</h1>
+          <h1 className="headline">
+            {(lang === "am" ? story.title_am : story.title_en) ?? story.headline}
+          </h1>
           {summary ? (
             <>
               <p className="lead" lang={lang}>
@@ -92,22 +95,16 @@ export default function StoryPage() {
           <ul className="sources">
             {story.items.map((item) => (
               <li key={item.id}>
-                <a
-                  href={item.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    if (openSource(item.url)) e.preventDefault();
-                  }}
-                >
+                <SourceLink url={item.url}>
                   <p className="meta">
                     <span>{item.source}</span>
                     <time dateTime={item.published_at}>{timeAgo(item.published_at, lang)}</time>
                   </p>
                   <p className="title">{item.title}</p>
                   {item.excerpt && <p className="excerpt">{item.excerpt}</p>}
+                  {item.stale && <p className="excerpt">{t.staleItem}</p>}
                   <p className="read">{t.read}</p>
-                </a>
+                </SourceLink>
               </li>
             ))}
           </ul>

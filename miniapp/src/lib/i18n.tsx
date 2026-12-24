@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { savePreferences, signIn, type Preferences } from "./api";
+import { telegram } from "./telegram";
 
 export type Lang = "am" | "en";
 
@@ -8,7 +10,23 @@ const TEXT = {
   en: {
     tagline: "Each story once, with every outlet behind it",
     all: "All",
-    outlets: (n: number) => (n === 1 ? "1 outlet" : `${n} outlets`),
+    mine: "My topics",
+    choose: "Choose my topics",
+    done: "Done",
+    outlets: (n: number) => `1 story, ${n} sources`,
+    stale: (names: string) => `Not updating right now: ${names}`,
+    staleItem: "This source is not updating right now",
+    language: { am: "Amharic", en: "English", mixed: "Amharic and English" },
+    ask: "Ask the News",
+    askHint: "Answers come only from the reports in Zena, with their sources.",
+    askPlaceholder: "What do you want to know?",
+    send: "Ask",
+    asking: "Reading the reports",
+    declined: "The reports we have do not answer this, so we will not guess.",
+    unavailable: "Ask the News is not available right now. Please try again later.",
+    limit: "You have reached today's question limit. Please come back tomorrow.",
+    onlyTelegram: "Open Zena in Telegram to ask questions.",
+    close: "Close",
     sources: "Who reported this",
     checked: "AI summary, checked against the sources below",
     noSummary: "No summary yet. Read the original reports below.",
@@ -25,7 +43,23 @@ const TEXT = {
   am: {
     tagline: "እያንዳንዱ ዜና አንድ ጊዜ፣ ከሁሉም ምንጮቹ ጋር",
     all: "ሁሉም",
-    outlets: (n: number) => `${n} ምንጭ${n === 1 ? "" : "ዎች"}`,
+    mine: "የእኔ ርዕሶች",
+    choose: "ርዕሶቼን ምረጥ",
+    done: "ጨርስ",
+    outlets: (n: number) => `1 ዜና፣ ${n} ምንጮች`,
+    stale: (names: string) => `አሁን እየታደሱ ያልሆኑ ምንጮች፦ ${names}`,
+    staleItem: "ይህ ምንጭ አሁን እየታደሰ አይደለም",
+    language: { am: "አማርኛ", en: "እንግሊዝኛ", mixed: "አማርኛ እና እንግሊዝኛ" },
+    ask: "ዜናውን ይጠይቁ",
+    askHint: "መልሶች የሚሰጡት በዜና ውስጥ ካሉ ዘገባዎች ብቻ ነው፣ ከምንጮቻቸው ጋር።",
+    askPlaceholder: "ምን ማወቅ ይፈልጋሉ?",
+    send: "ጠይቅ",
+    asking: "ዘገባዎቹን በማንበብ ላይ",
+    declined: "ያሉን ዘገባዎች ይህንን አይመልሱም፤ ስለዚህ አንገምትም።",
+    unavailable: "ይህ አገልግሎት አሁን አይገኝም። እባክዎ ቆይተው ይሞክሩ።",
+    limit: "የዛሬውን የጥያቄ ገደብ ጨርሰዋል። እባክዎ ነገ ይመለሱ።",
+    onlyTelegram: "ለመጠየቅ ዜናን በቴሌግራም ይክፈቱ።",
+    close: "ዝጋ",
     sources: "የዘገቡት ምንጮች",
     checked: "በAI የተዘጋጀ ማጠቃለያ፣ ከታች ካሉት ምንጮች ጋር የተመሳከረ",
     noSummary: "ማጠቃለያ ገና የለም። ዋናዎቹን ዘገባዎች ከታች ያንብቡ።",
@@ -54,24 +88,63 @@ export const TOPICS: Record<string, Record<Lang, string>> = {
   other: { en: "Other", am: "ሌላ" },
 };
 
-type Value = { lang: Lang; setLang: (l: Lang) => void; t: (typeof TEXT)[Lang] };
+type Value = {
+  lang: Lang;
+  setLang: (l: Lang) => void;
+  topics: string[]; // the reader's own choice
+  setTopics: (t: string[]) => void;
+  t: (typeof TEXT)[Lang];
+};
 const Context = createContext<Value | null>(null);
 
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setState] = useState<Lang>("am");
+function readLocal(): Preferences {
+  const language = localStorage.getItem("zena-lang") === "en" ? "en" : "am";
+  const topics = (localStorage.getItem("zena-topics") ?? "").split(",").filter((k) => k in TOPICS);
+  return { language, topics };
+}
 
+/** Language and topics are kept on the phone, and with the Telegram account when there is one. */
+export function LanguageProvider({ children }: { children: React.ReactNode }) {
+  const [prefs, setPrefs] = useState<Preferences>({ language: "am", topics: [] });
+  const changed = useRef(false);
+
+  const keep = (next: Preferences) => {
+    localStorage.setItem("zena-lang", next.language);
+    localStorage.setItem("zena-topics", next.topics.join(","));
+    setPrefs(next);
+  };
   useEffect(() => {
-    if (localStorage.getItem("zena-lang") === "en") setState("en");
+    setPrefs(readLocal());
+    if (!telegram()) return;
+    signIn()
+      .then(({ preferences }) => {
+        if (!changed.current) keep(preferences); // a tap made meanwhile wins
+      })
+      .catch(() => {}); // the phone's own copy still works
   }, []);
   useEffect(() => {
-    document.documentElement.lang = lang;
-  }, [lang]);
+    document.documentElement.lang = prefs.language;
+  }, [prefs.language]);
 
-  const setLang = (next: Lang) => {
-    localStorage.setItem("zena-lang", next);
-    setState(next);
+  const change = (part: Partial<Preferences>) => {
+    changed.current = true;
+    const next = { ...prefs, ...part };
+    keep(next);
+    if (telegram()) savePreferences(next).catch(() => {});
   };
-  return <Context.Provider value={{ lang, setLang, t: TEXT[lang] }}>{children}</Context.Provider>;
+  return (
+    <Context.Provider
+      value={{
+        lang: prefs.language,
+        setLang: (language) => change({ language }),
+        topics: prefs.topics,
+        setTopics: (topics) => change({ topics }),
+        t: TEXT[prefs.language],
+      }}
+    >
+      {children}
+    </Context.Provider>
+  );
 }
 
 export function useLanguage(): Value {
