@@ -12,6 +12,9 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | Used post labels as headlines ("#Daily_Brief", "News:") and cut others at "AUCTION NO." | Reading all 168 stored headlines, not only the test output | New headline rules, with real post shapes as test cases |
 | Would have shown a missing-person notice about a private individual | The same reading of real items | Such posts, and posts with phone numbers, are never stored |
 | Read RSS dates in the server's time zone, three hours wrong in Addis Ababa | Code review | Fixed, with a test that runs in that time zone |
+| Accepted forged Telegram sign-in data as "no user" instead of refusing it | Checking the running API against our requirements | Always a 401, with a test |
+| The admin panel said "AI: On" while every AI call was failing | Using the panel without Claude access | It now reports the failed call |
+| A browser test "passed" by finding an unrelated empty alert | The printed message was blank | Checked again against the real message |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
