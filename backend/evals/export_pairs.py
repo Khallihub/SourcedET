@@ -12,8 +12,9 @@ import csv
 import random
 import sys
 
+from app.config import get_settings
 from app.db import session
-from app.pipeline.embed import similarity_matrix
+from app.pipeline.embed import get_embedder, item_text
 
 
 def main() -> None:
@@ -24,24 +25,26 @@ def main() -> None:
     random.seed(args.seed)
 
     with session() as conn:
-        rows = [dict(r) for r in conn.execute(
-            "SELECT id, source_id, title, excerpt, lang, published_at FROM items "
-            "ORDER BY published_at DESC LIMIT 600"
-        )]
-    texts = [f"{r['title']} {r['excerpt']}" for r in rows]
-    sims = similarity_matrix(texts)
+        rows = conn.execute(
+            """SELECT i.id, s.publisher, i.title, i.excerpt, i.lang, i.published_at
+               FROM items i JOIN sources s ON s.id=i.source_id
+               ORDER BY i.published_at DESC LIMIT 600"""
+        ).fetchall()
+    vectors = get_embedder().embed([item_text(r) for r in rows], [r["lang"] for r in rows])
+    sims = vectors @ vectors.T
+    lo, hi = get_settings().sim_ask_llm, get_settings().sim_auto_merge
 
     pairs = []
     for i in range(len(rows)):
         for j in range(i + 1, len(rows)):
-            if rows[i]["source_id"] != rows[j]["source_id"]:
+            if rows[i]["publisher"] != rows[j]["publisher"]:
                 pairs.append((float(sims[i, j]), i, j))
     pairs.sort(reverse=True)
 
     # Stratify: top band, middle band, random rest, plus cross-language pairs.
     n = args.n
     chosen = pairs[: n // 3]
-    middle = [p for p in pairs if 0.2 <= p[0] < 0.55]
+    middle = [p for p in pairs if lo <= p[0] < hi]
     chosen += random.sample(middle, min(len(middle), n // 3))
     cross = [p for p in pairs if {rows[p[1]]["lang"], rows[p[2]]["lang"]} == {"am", "en"}]
     chosen += random.sample(cross, min(len(cross), n - len(chosen)))

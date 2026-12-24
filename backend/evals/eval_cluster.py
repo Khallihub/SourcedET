@@ -14,9 +14,10 @@ import argparse
 import csv
 from pathlib import Path
 
+from app.config import get_settings
 from app.db import session
 from app.pipeline.cluster import judge_same_story
-from app.pipeline.embed import similarity_matrix
+from app.pipeline.embed import get_embedder, item_text
 from app.pipeline.prompts import PROMPT_VERSION
 
 PAIRS = Path(__file__).with_name("pairs.csv")
@@ -39,7 +40,8 @@ def score(preds: list[bool], gold: list[bool]) -> tuple[float, float, float]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--llm", action="store_true", help="score the LLM judge (costs tokens)")
-    ap.add_argument("--band", nargs=2, type=float, default=[0.25, 0.55])
+    s = get_settings()
+    ap.add_argument("--band", nargs=2, type=float, default=[s.sim_ask_llm, s.sim_auto_merge])
     args = ap.parse_args()
 
     rows = [r for r in csv.DictReader(PAIRS.open(encoding="utf-8")) if r["same"].strip()]
@@ -48,19 +50,22 @@ def main() -> None:
 
     ids = sorted({int(r["item_a"]) for r in rows} | {int(r["item_b"]) for r in rows})
     with session() as conn:
-        q = f"SELECT * FROM items WHERE id IN ({','.join('?' * len(ids))})"
-        items = {r["id"]: dict(r) for r in conn.execute(q, ids)}
+        found = conn.execute("SELECT * FROM items WHERE id = ANY(%s)", (ids,)).fetchall()
+    items = {r["id"]: r for r in found}
     order = list(items)
     index = {iid: k for k, iid in enumerate(order)}
-    sims = similarity_matrix([f"{items[i]['title']} {items[i]['excerpt']}" for i in order])
+    emb = get_embedder()
+    vectors = emb.embed([item_text(items[i]) for i in order], [items[i]["lang"] for i in order])
+    sims = vectors @ vectors.T
 
     gold = [r["same"].strip() == "1" for r in rows]
     sim = [float(sims[index[int(r["item_a"])], index[int(r["item_b"])]]) for r in rows]
     cross = [r["lang_pair"] in ("am-en", "en-am") for r in rows]
 
-    print(f"pairs={len(rows)} positives={sum(gold)} cross-lang={sum(cross)} prompt={PROMPT_VERSION}")
+    print(f"model={emb.name} prompt={PROMPT_VERSION}")
+    print(f"pairs={len(rows)} positives={sum(gold)} cross-lang={sum(cross)}")
     print("\nthreshold  P     R     F1   | cross-lang P   R     F1")
-    for t in [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7]:
+    for t in [x / 100 for x in range(20, 100, 5)]:
         preds = [s >= t for s in sim]
         p, r, f = score(preds, gold)
         cp, cr, cf = score([x for x, c in zip(preds, cross, strict=True) if c],
@@ -70,10 +75,10 @@ def main() -> None:
     if args.llm:
         lo, hi = args.band
         preds = []
-        for r, s in zip(rows, sim, strict=True):
-            if s >= hi:
+        for r, score_ in zip(rows, sim, strict=True):
+            if score_ >= hi:
                 preds.append(True)
-            elif s >= lo:
+            elif score_ >= lo:
                 preds.append(judge_same_story(items[int(r["item_a"])], items[int(r["item_b"])]))
             else:
                 preds.append(False)
