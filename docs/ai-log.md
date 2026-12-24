@@ -17,6 +17,7 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | A browser test "passed" by finding an unrelated empty alert | The printed message was blank | Checked again against the real message |
 | A design mock-up gave 24 December as ታኅሣሥ 14 | Comparing it with the Ethiopian calendar | The app works the date out itself: ታኅሣሥ 15 |
 | The first news pictures included blank video stills from the outlets' own posts | Looking at the real feed after the tests had passed | Only photos are used now |
+| Gemini joined "A message from the Prime Minister" (no content) with a different outlet's quote from him, 1 of its first 4 groups | Reading every group by hand | Split it; the judge must now see what happened in both reports (prompts v5) |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
@@ -31,4 +32,6 @@ say where outlets differ. The checker also looks for wrong marks and invented di
 stand-in AI replies only; not yet measured with the real model.
 
 **The app's AI is now Google Gemini** (`gemini-3.8-flash`), switched from Claude. Only `llm.py` and its
-settings changed. A test runs Google's real SDK against a fake server. Not yet run with a real key.
+settings changed. A test runs Google's real SDK against a fake server. First real run: 164 reports,
+4 groups across outlets, 3 right and 1 wrong (see the table). The free tier's 15 requests
+a minute were blocking "same story?" checks and counting them as "no"; calls are now paced and retried.

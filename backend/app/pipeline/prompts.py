@@ -7,7 +7,7 @@ in docs/ai-log.md.
 import re
 from html import escape
 
-PROMPT_VERSION = "v4"
+PROMPT_VERSION = "v5"
 
 TOPICS = [
     "banking_finance",
@@ -25,6 +25,8 @@ TOPICS = [
 SAME_STORY_SYSTEM = """You decide whether two Ethiopian news items report the SAME real-world event.
 Items may be in Amharic, English or both. Same event means the same specific happening
 (same announcement, decision, incident, deal), not merely the same topic or organisation.
+Both items must say what happened. If one only announces "a message", "a statement" or a photo from
+someone, answer same_event=false: the same person speaking on the same day is not enough.
 If you are not confident, answer same_event=false: a missed merge is better than a wrong one."""
 
 SAME_STORY_SCHEMA = {
