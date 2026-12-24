@@ -18,7 +18,8 @@ from app.pipeline.language import language_problem
 from app.pipeline.llm import AIUnavailable, ai_off_reason, call_json
 
 log = logging.getLogger("zena.summarize")
-MAX_ITEMS_PER_STORY = 8
+MAX_ITEMS_PER_STORY = 12
+VIEWS_AGAIN_HOURS = 6
 WORKERS = 4
 
 
@@ -123,6 +124,11 @@ def _process(story: dict) -> str:
         "differs_am": (result["differs_am"] or None) if result else None,
         "topic": result["topic"] if result else None,
         "is_news": result["is_news"] if result else True,
+        "disputed": bool(result and result["is_news"] and result["disputed"]),
+        "search_en": (result["search_en"].strip() or None) if result else None,
+        "search_am": (result["search_am"].strip() or None) if result else None,
+        "max": MAX_ITEMS_PER_STORY,
+        "again": VIEWS_AGAIN_HOURS,
     }
     with session() as conn:
         # If an item joined while we were writing, leave it pending for the next cycle.
@@ -130,9 +136,15 @@ def _process(story: dict) -> str:
             """UPDATE stories SET title_en=%(title_en)s, title_am=%(title_am)s,
                       summary_en=%(en)s, summary_am=%(am)s, topic=%(topic)s,
                       differs_en=%(differs_en)s, differs_am=%(differs_am)s,
-                      is_news=%(is_news)s, summary_status=%(status)s
+                      is_news=%(is_news)s, summary_status=%(status)s,
+                      search_en=coalesce(%(search_en)s, search_en),
+                      search_am=coalesce(%(search_am)s, search_am),
+                      views_status = CASE
+                          WHEN views_forced OR (%(disputed)s AND (views_at IS NULL
+                               OR views_at < now() - make_interval(hours => %(again)s)))
+                          THEN 'pending' ELSE views_status END
                WHERE id=%(id)s AND %(n)s =
-                   (SELECT least(count(*), 8) FROM story_items WHERE story_id=%(id)s)""",
+                   (SELECT least(count(*), %(max)s) FROM story_items WHERE story_id=%(id)s)""",
             values,
         )
     return values["status"]

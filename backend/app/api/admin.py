@@ -52,10 +52,12 @@ def _rebuild_stories(conn, story_ids: list[int]) -> None:
            AND NOT EXISTS (SELECT 1 FROM story_items si WHERE si.story_id = st.id)""",
         (story_ids,),
     )
+    conn.execute("DELETE FROM story_views WHERE story_id = ANY(%s)", (story_ids,))
     conn.execute(
         """UPDATE stories st SET summary_status='pending', title_en=NULL, title_am=NULL,
                   summary_en=NULL, summary_am=NULL, differs_en=NULL, differs_am=NULL,
-                  headline=rest.headline, updated_at=rest.latest
+                  headline=rest.headline, updated_at=rest.latest,
+                  views_status='none', views_at=NULL
            FROM (SELECT si.story_id, max(i.published_at) AS latest,
                         (array_agg(i.title ORDER BY i.published_at))[1] AS headline
                  FROM story_items si JOIN items i ON i.id=si.item_id
@@ -205,7 +207,7 @@ def list_stories(q: Annotated[str, Query(max_length=100)] = "", grouped: bool = 
     with session() as conn:
         return conn.execute(
             """SELECT st.id, st.headline, st.topic, st.summary_status, st.is_news, st.hidden,
-                      st.updated_at,
+                      st.updated_at, st.views_status,
                       json_agg(json_build_object('id', i.id, 'title', i.title, 'url', i.url,
                           'publisher', s.publisher, 'similarity', si.similarity,
                           'method', si.method) ORDER BY i.published_at) AS items
@@ -235,6 +237,34 @@ def hide_story(story_id: int, body: StoryPatch):
     if not found:
         raise HTTPException(404, "story not found")
     return {"hidden": body.hidden}
+
+
+@router.post("/stories/{story_id}/views", status_code=202)
+def find_story_views(story_id: int):
+    """Look for different views in the next cycle, also when the AI did not call it disputed."""
+    with session() as conn:
+        found = conn.execute(
+            """UPDATE stories SET views_forced=true, views_status='pending',
+                      summary_status=CASE WHEN search_en IS NULL THEN 'pending'
+                                          ELSE summary_status END
+               WHERE id=%s AND is_news""",
+            (story_id,),
+        ).rowcount
+    if not found:
+        raise HTTPException(404, "story not found")
+    return {"requested": True}
+
+
+@router.delete("/stories/{story_id}/views")
+def remove_story_views(story_id: int):
+    with session() as conn:
+        conn.execute("DELETE FROM story_views WHERE story_id=%s", (story_id,))
+        conn.execute(
+            """UPDATE stories SET views_status='empty', views_forced=false, views_at=now()
+               WHERE id=%s""",
+            (story_id,),
+        )
+    return {"removed": True}
 
 
 @router.post("/stories/{story_id}/split/{item_id}", status_code=201)

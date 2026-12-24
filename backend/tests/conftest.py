@@ -26,7 +26,7 @@ def db():
     with psycopg.connect(TEST_DB) as conn:
         conn.execute(
             "TRUNCATE sources, items, stories, story_items, llm_calls, ai_audit_events, "
-            "app_state, users, ask_log "
+            "app_state, users, ask_log, story_views "
             "RESTART IDENTITY CASCADE"
         )
     return session

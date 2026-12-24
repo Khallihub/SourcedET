@@ -1,4 +1,4 @@
-"""One full cycle: ingest -> embed -> group -> summarise.
+"""One full cycle: ingest -> embed -> group -> summarise -> find other views.
 
 Run once:       python -m app.pipeline.run
 Group again:    python -m app.pipeline.run --regroup
@@ -17,13 +17,14 @@ from app.ingest.runner import run_ingest
 from app.pipeline.cluster import run_clustering
 from app.pipeline.embed import embed_new_items
 from app.pipeline.summarize import run_summaries
+from app.pipeline.views import run_views
 
 log = logging.getLogger("zena.pipeline")
 CYCLE_LOCK = 724002
 
 
 def run_cycle(force: bool = True) -> dict:
-    init_db()
+    # The tables are made at start-up. Doing it here too once locked against a running fetch.
     # Only one cycle at a time, even with two processes. Postgres frees it if we crash.
     with psycopg.connect(get_settings().database_url, autocommit=True) as lock:
         if not lock.execute("SELECT pg_try_advisory_lock(%s)", (CYCLE_LOCK,)).fetchone()[0]:
@@ -34,6 +35,7 @@ def run_cycle(force: bool = True) -> dict:
             "embedded": embed_new_items(),
             "cluster": run_clustering(),
             "summaries": run_summaries(),
+            "views": run_views(),
         }
     log.info("cycle done: %s", report)
     return report
@@ -41,8 +43,8 @@ def run_cycle(force: bool = True) -> dict:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    init_db()
     if "--regroup" in sys.argv:
-        init_db()
         with session() as conn:
             conn.execute("DELETE FROM stories")  # items stay; story_items go with the stories
     print(run_cycle())

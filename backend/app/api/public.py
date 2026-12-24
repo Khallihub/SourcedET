@@ -61,7 +61,8 @@ def feed(
         "st.updated_at > now() - make_interval(days => %(days)s)",
     ]
     s = runtime.load()
-    args: dict = {"limit": limit + 1, "days": s.story_max_age_days, "images": s.show_images}
+    args: dict = {"limit": limit + 1, "days": s.story_max_age_days, "images": s.show_images,
+                  "views": s.show_views}
     if wanted := [t for t in topics.split(",") if t]:
         where.append("st.topic = ANY(%(topics)s)")
         args["topics"] = wanted
@@ -73,7 +74,9 @@ def feed(
         SELECT st.id, st.headline, st.title_en, st.title_am,
                regexp_replace(st.summary_en, '\\s*\\[\\d+\\]', '', 'g') AS summary_en,
                regexp_replace(st.summary_am, '\\s*\\[\\d+\\]', '', 'g') AS summary_am,
-               st.summary_status, st.topic, st.updated_at, src.sources, src.langs, pic.image
+               st.summary_status, st.topic, st.updated_at, src.sources, src.langs, pic.image,
+               (SELECT count(*) FROM story_items n WHERE n.story_id = st.id) AS reports,
+               %(views)s AND st.views_status = 'ok' AS has_views
         FROM stories st
         CROSS JOIN LATERAL (
             SELECT json_agg(json_build_object('publisher', publisher, 'url', url)
@@ -138,7 +141,13 @@ def cluster(story_id: int):
                 WHERE si.story_id=%s ORDER BY i.published_at""",
             (runtime.load().show_images, story_id),
         ).fetchall()
-    return {**story, "items": items}
+        views = conn.execute(
+            """SELECT holder_group, stance, holder_en, holder_am, view_en, view_am, publisher, kind,
+                      title, url, published_at
+               FROM story_views WHERE story_id=%s AND %s ORDER BY position""",
+            (story_id, runtime.load().show_views),
+        ).fetchall()
+    return {**story, "items": items, "views": views}
 
 
 class Preferences(BaseModel):

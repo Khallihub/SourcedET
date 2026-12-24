@@ -1,0 +1,39 @@
+# Where we look for other views on a disputed story. Only outlets that name their authors and sources.
+# kind: state | local | international | rights | analysis. Readers see it next to every view.
+# Each search address was tested on Thu 24 Dec 2026 and is allowed by the site's robots.txt.
+# {q} becomes the search words, in the language given here.
+search:
+  - {publisher: The Reporter, kind: local, lang: en, url: "https://www.thereporterethiopia.com/?s={q}&feed=rss2"}
+  - {publisher: The Reporter, kind: local, lang: am, url: "https://www.ethiopianreporter.com/?s={q}&feed=rss2"}
+  - {publisher: Ethiopia Insider, kind: local, lang: am, url: "https://ethiopiainsider.com/?s={q}&feed=rss2"}
+  - {publisher: Birr Metrics, kind: local, lang: en, url: "https://birrmetrics.com/?s={q}&feed=rss2"}
+  - {publisher: Addis Insight, kind: local, lang: en, url: "https://www.addisinsight.net/?s={q}&feed=rss2"}
+  - {publisher: Capital, kind: local, lang: en, url: "https://www.capitalethiopia.com/?s={q}&feed=rss2"}
+  - {publisher: Addis Fortune, kind: local, lang: en, url: "https://addisfortune.news/?s={q}&feed=rss2"}
+  - {publisher: Fana, kind: state, lang: am, url: "https://www.fanamc.com/?s={q}&feed=rss2"}
+  - {publisher: Ethiopia Insight, kind: analysis, lang: en, url: "https://www.ethiopia-insight.com/?s={q}&feed=rss2"}
+  - {publisher: Global Voices, kind: international, lang: en, url: "https://globalvoices.org/?s=ethiopia+{q}&feed=rss2"}
+# International media and rights groups, found through the open GDELT news index.
+gdelt:
+  aa.com.tr: {publisher: Anadolu Agency, kind: international}
+  africanews.com: {publisher: Africanews, kind: international}
+  aljazeera.com: {publisher: Al Jazeera, kind: international}
+  allafrica.com: {publisher: allAfrica, kind: international}
+  amnesty.org: {publisher: Amnesty International, kind: rights}
+  apnews.com: {publisher: Associated Press, kind: international}
+  bbc.co.uk: {publisher: BBC, kind: international}
+  bbc.com: {publisher: BBC, kind: international}
+  crisisgroup.org: {publisher: International Crisis Group, kind: analysis}
+  dw.com: {publisher: Deutsche Welle, kind: international}
+  france24.com: {publisher: France 24, kind: international}
+  hrw.org: {publisher: Human Rights Watch, kind: rights}
+  reuters.com: {publisher: Reuters, kind: international}
+  theafricareport.com: {publisher: The Africa Report, kind: international}
+  theguardian.com: {publisher: The Guardian, kind: international}
+  voanews.com: {publisher: Voice of America, kind: international}
+# Outlets we already collect.
+known:
+  Fana: state
+  EBC: state
+  National Bank of Ethiopia: state
+  BBC Amharic: international

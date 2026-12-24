@@ -72,6 +72,29 @@ ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_am text;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_en text; -- where outlets disagree, if they do
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_am text;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false; -- by an admin
+-- Different views on disputed stories (pipeline/views.py):
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS search_en text;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS search_am text;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS views_status text NOT NULL DEFAULT 'none'
+    CHECK (views_status IN ('none','pending','ok','empty'));
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS views_forced boolean NOT NULL DEFAULT false; -- admin
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS views_at timestamptz;
+CREATE TABLE IF NOT EXISTS story_views (           -- one sentence and a link, never the article
+    story_id      bigint NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    position      integer NOT NULL,
+    holder_group  text NOT NULL,
+    stance        text NOT NULL CHECK (stance IN ('supports','opposes','mixed')),
+    holder_en     text NOT NULL,
+    holder_am     text NOT NULL,
+    view_en       text NOT NULL,
+    view_am       text NOT NULL,
+    publisher     text NOT NULL,
+    kind          text NOT NULL,                  -- as in pipeline/voices.yaml
+    title         text NOT NULL,
+    url           text NOT NULL,
+    published_at  timestamptz NOT NULL,
+    PRIMARY KEY (story_id, position)
+);
 CREATE INDEX IF NOT EXISTS stories_feed_idx ON stories (updated_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS story_items (

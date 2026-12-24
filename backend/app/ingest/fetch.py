@@ -91,10 +91,11 @@ def _worth_retrying(exc: httpx.HTTPError) -> bool:
     return isinstance(exc, httpx.TransportError)
 
 
-def get(client: httpx.Client, url: str) -> httpx.Response:
-    """Download one page. A passing problem gets two more tries within MAX_SECONDS."""
-    deadline = time.monotonic() + MAX_SECONDS
-    for pause in (*RETRY_SECONDS, None):
+def get(client: httpx.Client, url: str, once_within: int | None = None) -> httpx.Response:
+    """Download one page. A passing problem gets two more tries within MAX_SECONDS.
+    With once_within there is one try, for pages we can do without."""
+    deadline = time.monotonic() + (once_within or MAX_SECONDS)
+    for pause in (None,) if once_within else (*RETRY_SECONDS, None):
         try:
             return _get_once(client, url, deadline, robots=True)
         except httpx.HTTPError as exc:

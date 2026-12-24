@@ -41,6 +41,7 @@ class RuntimeSettings(BaseModel):
     story_max_age_days: int = Field(14, ge=1, le=90)
     source_quiet_hours: int = Field(48, ge=1, le=720)
     show_images: bool = True
+    show_views: bool = True  # look for and show different views on disputed stories
     topics: list[str] = Field(default_factory=lambda: list(TOPICS))  # shown, in this order
     blocked_words: list[Word] = Field(default_factory=list, max_length=200)
 
