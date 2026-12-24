@@ -48,7 +48,7 @@ def _get_once(client: httpx.Client, url: str, deadline: float, robots: bool) -> 
         if robots:
             check_robots(client, url, deadline)
         with client.stream("GET", url, headers={"User-Agent": USER_AGENT}) as resp:
-            if resp.is_redirect:
+            if resp.has_redirect_location:
                 url = urljoin(url, resp.headers["location"])
                 continue
             resp.raise_for_status()

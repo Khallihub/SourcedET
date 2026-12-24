@@ -42,7 +42,7 @@ def test_a_passing_problem_is_tried_again(site, problem):
     assert site.pauses == [2, 6]
 
 
-@pytest.mark.parametrize(("status", "tries"), [(503, 3), (404, 1), (403, 1)])
+@pytest.mark.parametrize(("status", "tries"), [(503, 3), (404, 1), (403, 1), (302, 1)])
 def test_it_gives_up(site, status, tries):
     with pytest.raises(httpx.HTTPStatusError):
         site(lambda n: httpx.Response(status))()
