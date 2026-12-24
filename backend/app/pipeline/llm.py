@@ -43,6 +43,8 @@ def _client() -> genai.Client:
 # $ per million tokens (input, output). An unknown model is counted at the highest rate here.
 PRICES = {
     "gemini-3.8-flash": (1.50, 7.50),  # the price from 1 January 2027; half that until then
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.1-flash-lite": (0.25, 1.50),
     "gemini-4-carbon": (4, 20),
 }
 DEAREST = max(PRICES.values())
