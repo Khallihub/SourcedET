@@ -37,36 +37,56 @@ def test_expired_init_data_rejected():
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
-    monkeypatch.setenv("RUN_WORKER", "false")
-    monkeypatch.setenv("LLM_ENABLED", "false")
-    from app.config import get_settings
-
-    get_settings.cache_clear()
+def client(db):
     from app.api.main import app
-    from app.db import session
 
     with TestClient(app) as c:
-        with session() as conn:
-            conn.execute("INSERT INTO sources (id,name,type,url,lang) "
-                         "VALUES ('s1','Src One','rss','x','en')")
-            conn.execute("INSERT INTO items (source_id,url,title,lang,published_at) "
-                         "VALUES ('s1','https://a/1','Bank raises rates','en','2026-12-24T05:00:00Z')")
         yield c
-    get_settings.cache_clear()
 
 
-def test_health_and_pipeline_without_ai(client):
+def build_stories():
     from app.pipeline.cluster import run_clustering
+    from app.pipeline.embed import embed_new_items
+
+    embed_new_items()
+    return run_clustering()
+
+
+def test_feed_works_without_ai(client, add_item):
     from app.pipeline.summarize import run_summaries
 
+    add_item("Fortune", "Bank raises rates")
     assert client.get("/health").json()["items"] == 1
-    assert run_clustering()["seed"] == 1
-    assert run_summaries()["fallback"] == 1  # AI off -> graceful fallback, no crash
+    assert build_stories()["seed"] == 1
+    run_summaries()  # AI is off: no crash
 
-    feed = client.get("/stories").json()["stories"]
-    assert feed[0]["headline"] == "Bank raises rates"
-    assert feed[0]["summary_status"] == "fallback"
-    detail = client.get(f"/stories/{feed[0]['id']}").json()
+    story = client.get("/stories").json()["stories"][0]
+    assert story["headline"] == "Bank raises rates"
+    assert story["summary_status"] == "pending"
+    detail = client.get(f"/stories/{story['id']}").json()
     assert detail["items"][0]["url"] == "https://a/1"
+    assert client.get("/stories/999").status_code == 404
+
+
+def test_paging_keeps_stories_that_share_a_timestamp(client, add_item):
+    for n, word in enumerate(["coffee", "airport", "football", "electricity", "tourism"]):
+        add_item("Fortune", f"{word} {n}")
+    build_stories()
+    seen, cursor = [], None
+    while True:
+        params = {"limit": 2} | ({"cursor": cursor} if cursor else {})
+        page = client.get("/stories", params=params).json()
+        seen += [s["id"] for s in page["stories"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+    assert len(seen) == len(set(seen)) == 5
+    assert client.get("/stories", params={"cursor": "junk"}).status_code == 422
+
+
+def test_admin_ingest_needs_the_secret(client, monkeypatch):
+    ran = []
+    monkeypatch.setattr("app.api.main.run_cycle", lambda: ran.append(1))
+    assert client.post("/admin/ingest").status_code == 403
+    ok = client.post("/admin/ingest", headers={"X-Admin-Secret": "test-secret"})
+    assert ok.status_code == 202 and ran == [1]

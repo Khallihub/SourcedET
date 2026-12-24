@@ -1,8 +1,8 @@
 """The only module that talks to the LLM. Owned by Role 2.
 
-Contract: call_json() returns a dict that matches the schema, or None.
-None means "AI unavailable or unsure" and every caller must degrade gracefully
-(show the headline instead of a summary, keep items in separate stories, etc.).
+Contract: call_json() returns a dict that matches the schema, or None when the answer is
+unusable (declined, cut off, invalid). It raises AIUnavailable when no answer came at all,
+so callers can try again later. Either way the app falls back to the original headline.
 Every call is logged to llm_calls for the cost model and the AI-use log.
 """
 
@@ -17,6 +17,10 @@ from app.config import get_settings
 from app.db import session
 
 log = logging.getLogger("zena.llm")
+
+
+class AIUnavailable(Exception):
+    """No answer: switched off, no credentials, network, rate limit or server error."""
 
 
 @lru_cache
@@ -36,7 +40,7 @@ def _log_call(purpose: str, model: str, usage, latency_ms: int, outcome: str) ->
             conn.execute(
                 """INSERT INTO llm_calls
                    (purpose, model, input_tokens, output_tokens, latency_ms, outcome)
-                   VALUES (?,?,?,?,?,?)""",
+                   VALUES (%s,%s,%s,%s,%s,%s)""",
                 (
                     purpose,
                     model,
@@ -54,7 +58,7 @@ def call_json(
     purpose: str, system: str, user: str, schema: dict, max_tokens: int = 4000
 ) -> dict | None:
     if not ai_enabled():
-        return None
+        raise AIUnavailable("LLM_ENABLED is false")
     s = get_settings()
     started = time.monotonic()
     try:
@@ -71,22 +75,10 @@ def call_json(
             system=system,
             messages=[{"role": "user", "content": user}],
         )
-    except anthropic.RateLimitError:
-        log.warning("%s: rate limited after retries", purpose)
+    except Exception as exc:  # the SDK has already retried what is worth retrying
+        log.warning("%s: no answer (%s: %s)", purpose, type(exc).__name__, exc)
         _log_call(purpose, s.llm_model, None, _ms(started), "error")
-        return None
-    except anthropic.APIStatusError as exc:
-        log.warning("%s: API error %s %s", purpose, exc.status_code, exc.message)
-        _log_call(purpose, s.llm_model, None, _ms(started), "error")
-        return None
-    except anthropic.APIConnectionError:
-        log.warning("%s: network error", purpose)
-        _log_call(purpose, s.llm_model, None, _ms(started), "error")
-        return None
-    except Exception as exc:  # noqa: BLE001 — e.g. no credentials configured
-        log.warning("%s: LLM unavailable: %s", purpose, exc)
-        _log_call(purpose, s.llm_model, None, _ms(started), "error")
-        return None
+        raise AIUnavailable(str(exc)) from exc
 
     latency = _ms(started)
     if response.stop_reason != "end_turn":

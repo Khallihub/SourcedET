@@ -1,37 +1,46 @@
-"""Summarise stories, then check the summary against its sources. Owned by Role 2.
+"""Summarise stories, then check each summary against its sources.
 
 Brief rule: "A summary must not add anything the article did not say."
-So: generate -> independent faithfulness check -> publish only if it passes.
-If either step fails, the story shows its original headline (summary_status='fallback').
-Every caught unsupported claim is appended to evals/faithfulness_log.jsonl —
-that file is raw material for the AI-use log ("a mistake the AI made and how we caught it").
+So: generate -> separate faithfulness check -> publish only if it passes.
+A rejected summary is logged to ai_audit_events and the story keeps its original headline.
+If the AI is offline the story stays 'pending' and is tried again next cycle.
 """
 
-import json
 import logging
-from datetime import UTC, datetime
+from concurrent.futures import ThreadPoolExecutor
 
-from app.config import BACKEND_DIR
+from psycopg.types.json import Jsonb
+
 from app.db import session
 from app.pipeline import prompts
-from app.pipeline.llm import ai_enabled, call_json
+from app.pipeline.llm import AIUnavailable, ai_enabled, call_json
 
 log = logging.getLogger("zena.summarize")
-FAITH_LOG = BACKEND_DIR / "evals" / "faithfulness_log.jsonl"
 MAX_ITEMS_PER_STORY = 8
+WORKERS = 4
 
 
 def _story_items(conn, story_id: int) -> list[dict]:
-    rows = conn.execute(
+    return conn.execute(
         """SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, s.name AS source_name
            FROM story_items si JOIN items i ON i.id=si.item_id JOIN sources s ON s.id=i.source_id
-           WHERE si.story_id=? ORDER BY i.published_at LIMIT ?""",
+           WHERE si.story_id=%s ORDER BY i.published_at LIMIT %s""",
         (story_id, MAX_ITEMS_PER_STORY),
     ).fetchall()
-    return [dict(r) for r in rows]
 
 
-def summarize_story(items: list[dict]) -> dict | None:
+def _audit(stage: str, story_id: int | None, issue: dict) -> None:
+    log.info("%s rejected story %s: %s", stage, story_id, issue)
+    with session() as conn:
+        conn.execute(
+            """INSERT INTO ai_audit_events (stage, story_id, issue, fallback_used, prompt_version)
+               VALUES (%s,%s,%s,'headline',%s)""",
+            (stage, story_id, Jsonb(issue), prompts.PROMPT_VERSION),
+        )
+
+
+def summarize_story(items: list[dict], story_id: int | None = None) -> dict | None:
+    """A checked summary, or None if it must not be shown. Raises AIUnavailable when offline."""
     source_block = prompts.render_items(items)
     draft = call_json(
         "summarize",
@@ -41,11 +50,14 @@ def summarize_story(items: list[dict]) -> dict | None:
     )
     if draft is None:
         return None
+    if not draft["is_news"]:
+        return draft  # hidden from the feed, so there is nothing to check
 
-    valid_ids = {it["id"] for it in items}
-    draft["cited_item_ids"] = [i for i in draft["cited_item_ids"] if i in valid_ids]
-    if not draft["cited_item_ids"]:
-        return None  # a summary that cites nothing we hold is not publishable
+    item_ids = [it["id"] for it in items]
+    cited = [i for i in draft["cited_item_ids"] if i in item_ids]
+    if not cited or len(cited) != len(draft["cited_item_ids"]):
+        _audit("summarize", story_id, {"problem": "bad citations", "draft": draft})
+        return None
 
     check = call_json(
         "faithfulness",
@@ -53,56 +65,58 @@ def summarize_story(items: list[dict]) -> dict | None:
         f"{source_block}\n\n<summary_en>{draft['summary_en']}</summary_en>\n"
         f"<summary_am>{draft['summary_am']}</summary_am>",
         prompts.FAITHFULNESS_SCHEMA,
-        max_tokens=2000,
     )
     if check is None:
         return None
-    if not check["faithful"]:
-        _record_unfaithful(items, draft, check["unsupported_claims"])
+    if not check["faithful"] or check["unsupported_claims"]:
+        issue = {"unsupported_claims": check["unsupported_claims"], "draft": draft}
+        _audit("faithfulness", story_id, issue)
         return None
     return draft
 
 
-def _record_unfaithful(items: list[dict], draft: dict, claims: list[str]) -> None:
-    FAITH_LOG.parent.mkdir(parents=True, exist_ok=True)
-    entry = {
-        "at": datetime.now(UTC).isoformat(),
-        "prompt_version": prompts.PROMPT_VERSION,
-        "item_ids": [it["id"] for it in items],
-        "summary_en": draft["summary_en"],
-        "summary_am": draft["summary_am"],
-        "unsupported_claims": claims,
+def _process(story: dict) -> str:
+    with session() as conn:
+        items = _story_items(conn, story["id"])
+    try:
+        result = summarize_story(items, story["id"])
+    except AIUnavailable:
+        return "pending"
+    values = {
+        "id": story["id"],
+        "n": len(items),
+        "status": "ok" if result else "fallback",
+        "en": result["summary_en"] if result else None,
+        "am": result["summary_am"] if result else None,
+        "topic": result["topic"] if result else None,
+        "is_news": result["is_news"] if result else True,
     }
-    with FAITH_LOG.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    log.info("faithfulness check rejected a summary: %s", claims)
+    with session() as conn:
+        # If an item joined while we were writing, leave it pending for the next cycle.
+        conn.execute(
+            """UPDATE stories SET summary_en=%(en)s, summary_am=%(am)s, topic=%(topic)s,
+                      is_news=%(is_news)s, summary_status=%(status)s
+               WHERE id=%(id)s AND %(n)s =
+                   (SELECT least(count(*), 8) FROM story_items WHERE story_id=%(id)s)""",
+            values,
+        )
+    return values["status"]
 
 
 def run_summaries(limit: int = 20) -> dict[str, int]:
-    stats = {"ok": 0, "fallback": 0}
+    stats = {"ok": 0, "fallback": 0, "pending": 0}
+    if not ai_enabled():
+        return stats
     with session() as conn:
-        pending = conn.execute(
-            "SELECT id FROM stories WHERE summary_status='pending' ORDER BY updated_at DESC LIMIT ?",
+        # Stories several outlets carry come first: they gain the most from a summary.
+        work = conn.execute(
+            """SELECT st.id FROM stories st JOIN story_items si ON si.story_id=st.id
+               WHERE st.summary_status='pending' AND st.updated_at > now() - interval '3 days'
+               GROUP BY st.id ORDER BY count(*) DESC, st.updated_at DESC LIMIT %s""",
             (limit,),
         ).fetchall()
-        work = [(r["id"], _story_items(conn, r["id"])) for r in pending]
-
-    for story_id, items in work:
-        result = summarize_story(items) if ai_enabled() and items else None
-        with session() as conn:
-            if result:
-                conn.execute(
-                    """UPDATE stories SET summary=?, summary_am=?, topic=?, summary_status='ok'
-                       WHERE id=?""",
-                    (result["summary_en"], result["summary_am"], result["topic"], story_id),
-                )
-                stats["ok"] += 1
-            else:
-                conn.execute(
-                    "UPDATE stories SET summary=NULL, summary_am=NULL, summary_status='fallback' "
-                    "WHERE id=?",
-                    (story_id,),
-                )
-                stats["fallback"] += 1
+    with ThreadPoolExecutor(WORKERS) as pool:
+        for status in pool.map(_process, work):
+            stats[status] += 1
     log.info("summaries: %s", stats)
     return stats

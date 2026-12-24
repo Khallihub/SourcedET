@@ -10,8 +10,8 @@ from pathlib import Path
 import httpx
 import yaml
 
-from app.db import init_db, session
-from app.ingest.normalize import RawItem
+from app.db import close_db, init_db, session
+from app.ingest.normalize import RawItem, content_hash
 from app.ingest.rss import fetch_rss
 from app.ingest.telegram import fetch_telegram
 
@@ -34,20 +34,36 @@ def fetch_source(src: dict, client: httpx.Client) -> list[RawItem]:
 
 def _upsert_source(conn, src: dict) -> None:
     conn.execute(
-        """INSERT INTO sources (id, name, type, url, lang) VALUES (?,?,?,?,?)
-           ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type,
-                                         url=excluded.url, lang=excluded.lang""",
-        (src["id"], src["name"], src["type"], src["url"], src["lang"]),
+        """INSERT INTO sources (id, publisher, name, type, url, lang)
+           VALUES (%(id)s, %(publisher)s, %(name)s, %(type)s, %(url)s, %(lang)s)
+           ON CONFLICT (id) DO UPDATE SET publisher=excluded.publisher, name=excluded.name,
+               type=excluded.type, url=excluded.url, lang=excluded.lang""",
+        src,
     )
 
 
-def store_items(conn, items: list[RawItem]) -> int:
+def store_items(conn, publisher: str, items: list[RawItem]) -> int:
+    """Insert new items. Skips known URLs and the same outlet repeating a headline in 3 days."""
     new = 0
     for it in items:
         cur = conn.execute(
-            """INSERT OR IGNORE INTO items (source_id, url, title, excerpt, lang, published_at)
-               VALUES (?,?,?,?,?,?)""",
-            (it.source_id, it.url, it.title, it.excerpt, it.lang, it.published_at),
+            """INSERT INTO items (source_id, url, content_hash, title, excerpt, lang, published_at)
+               SELECT %(source_id)s, %(url)s, %(hash)s, %(title)s, %(excerpt)s, %(lang)s,
+                      %(at)s::timestamptz
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM items WHERE content_hash = %(hash)s
+                   AND published_at BETWEEN %(at)s::timestamptz - interval '3 days'
+                                        AND %(at)s::timestamptz + interval '3 days')
+               ON CONFLICT (url) DO NOTHING""",
+            {
+                "source_id": it.source_id,
+                "url": it.url,
+                "hash": content_hash(publisher, it.title),
+                "title": it.title,
+                "excerpt": it.excerpt,
+                "lang": it.lang,
+                "at": it.published_at,
+            },
         )
         new += cur.rowcount
     return new
@@ -60,25 +76,25 @@ def run_ingest() -> dict[str, int | str]:
         for src in load_sources():
             with session() as conn:
                 _upsert_source(conn, src)
-                try:
-                    items = fetch_source(src, client)
-                    new = store_items(conn, items)
+            try:
+                items = fetch_source(src, client)  # no transaction is open while we wait
+                with session() as conn:
+                    new = store_items(conn, src["publisher"], items)
                     conn.execute(
-                        """UPDATE sources SET status='ok', last_error=NULL,
-                           last_ok_at=strftime('%Y-%m-%dT%H:%M:%SZ','now'),
-                           item_count=(SELECT COUNT(*) FROM items WHERE source_id=?)
-                           WHERE id=?""",
-                        (src["id"], src["id"]),
+                        "UPDATE sources SET status='ok', last_error=NULL, last_ok_at=now() "
+                        "WHERE id=%s",
+                        (src["id"],),
                     )
-                    report[src["id"]] = new
-                    log.info("ingest %s: %d fetched, %d new", src["id"], len(items), new)
-                except Exception as exc:  # noqa: BLE001 — one bad source must not kill the run
+                report[src["id"]] = new
+                log.info("ingest %s: %d fetched, %d new", src["id"], len(items), new)
+            except Exception as exc:  # noqa: BLE001 — one bad source must not kill the run
+                with session() as conn:
                     conn.execute(
-                        "UPDATE sources SET status='error', last_error=? WHERE id=?",
+                        "UPDATE sources SET status='error', last_error=%s WHERE id=%s",
                         (f"{type(exc).__name__}: {exc}"[:500], src["id"]),
                     )
-                    report[src["id"]] = f"error: {exc}"
-                    log.warning("ingest %s failed: %s", src["id"], exc)
+                report[src["id"]] = f"error: {exc}"
+                log.warning("ingest %s failed: %s", src["id"], exc)
     return report
 
 
@@ -86,3 +102,4 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     for k, v in run_ingest().items():
         print(f"{k:20} {v}")
+    close_db()

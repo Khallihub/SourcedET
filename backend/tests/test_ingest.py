@@ -78,3 +78,10 @@ def test_filters():
     assert skip_reason("x", "#MissingPerson አቶ …") == "private person"
     assert skip_reason("SOS Sahel INVITATION TO BID", "") == "tender or job ad"
     assert skip_reason("Regulator fines radio station", "Regulator fines station over ads") is None
+
+
+def test_same_outlet_repeat_is_dropped_but_other_outlets_are_kept(add_item):
+    assert add_item("Capital", "Ethiopia finalizes $1B eurobond") == 1
+    assert add_item("Capital", "𝗘𝘁𝗵𝗶𝗼𝗽𝗶𝗮 finalizes $1B Eurobond!") == 0
+    assert add_item("Fortune", "Ethiopia finalizes $1B eurobond") == 1
+    assert add_item("Capital", "Ethiopia finalizes $1B eurobond", at="2026-12-10T05:00:00Z") == 1

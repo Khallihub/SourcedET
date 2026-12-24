@@ -1,104 +1,129 @@
-"""SQLite storage. This is the shared contract between roles — change it only after a team sync.
+"""Postgres + pgvector storage. This is the shared contract: change it only after a team sync.
 
-Tables
-------
-sources      registry + health of each source            (Role 1)
-items        one row per fetched article / post          (Role 1)
-stories      a group of items about the same event        (Role 2)
-story_items  membership of items in stories               (Role 2)
-llm_calls    every AI call: tokens, latency, outcome      (Role 2 -> Role 4 cost model)
+sources      registry + health of each feed          items        one row per article / post
+stories      items about the same event              story_items  which items belong to which story
+llm_calls    every AI call (tokens, time, result)    ai_audit_events  every AI answer we rejected
 """
 
-import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
+
+import psycopg
+from pgvector.psycopg import register_vector
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from app.config import get_settings
 
 SCHEMA = """
-PRAGMA journal_mode=WAL;
-
 CREATE TABLE IF NOT EXISTS sources (
-    id          TEXT PRIMARY KEY,               -- slug from sources.yaml
-    name        TEXT NOT NULL,
-    type        TEXT NOT NULL CHECK (type IN ('rss','telegram')),
-    url         TEXT NOT NULL,
-    lang        TEXT NOT NULL CHECK (lang IN ('am','en','mixed')),
-    status      TEXT NOT NULL DEFAULT 'unknown', -- ok | error | unknown
-    last_ok_at  TEXT,
-    last_error  TEXT,
-    item_count  INTEGER NOT NULL DEFAULT 0
+    id          text PRIMARY KEY,                 -- slug from sources.yaml
+    publisher   text NOT NULL,                    -- one outlet can have several feeds
+    name        text NOT NULL,
+    type        text NOT NULL CHECK (type IN ('rss','telegram')),
+    url         text NOT NULL,
+    lang        text NOT NULL CHECK (lang IN ('am','en','mixed')),
+    status      text NOT NULL DEFAULT 'unknown' CHECK (status IN ('ok','error','unknown')),
+    last_ok_at  timestamptz,
+    last_error  text
 );
 
 CREATE TABLE IF NOT EXISTS items (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    source_id     TEXT NOT NULL REFERENCES sources(id),
-    url           TEXT NOT NULL UNIQUE,
-    title         TEXT NOT NULL,
-    excerpt       TEXT NOT NULL DEFAULT '',     -- short text we may read; never the full article
-    lang          TEXT NOT NULL,
-    published_at  TEXT NOT NULL,                -- ISO-8601 UTC
-    fetched_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-    clustered     INTEGER NOT NULL DEFAULT 0
+    id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    source_id     text NOT NULL REFERENCES sources(id),
+    url           text NOT NULL UNIQUE,
+    content_hash  text NOT NULL,                  -- publisher + normalised title
+    title         text NOT NULL,
+    excerpt       text NOT NULL DEFAULT '',       -- short teaser, never the full article
+    lang          text NOT NULL,
+    published_at  timestamptz NOT NULL,
+    fetched_at    timestamptz NOT NULL DEFAULT now(),
+    embedding     vector,                         -- size left open until the model is final
+    embedding_model text                          -- vectors of two models never mix
 );
-CREATE INDEX IF NOT EXISTS idx_items_published ON items(published_at);
-CREATE INDEX IF NOT EXISTS idx_items_clustered ON items(clustered);
+CREATE INDEX IF NOT EXISTS items_published_idx ON items (published_at DESC);
+CREATE INDEX IF NOT EXISTS items_hash_idx ON items (content_hash);
 
 CREATE TABLE IF NOT EXISTS stories (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    headline        TEXT NOT NULL,              -- headline of the lead item (always shown)
-    summary         TEXT,                       -- AI summary (English), NULL until generated
-    summary_am      TEXT,                       -- AI summary (Amharic)
-    summary_status  TEXT NOT NULL DEFAULT 'pending', -- pending | ok | fallback
-    topic           TEXT,
-    created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    headline        text NOT NULL,                -- a real outlet's headline, always shown
+    summary_en      text,
+    summary_am      text,
+    summary_status  text NOT NULL DEFAULT 'pending'
+                    CHECK (summary_status IN ('pending','ok','fallback')),
+    topic           text,
+    is_news         boolean NOT NULL DEFAULT true, -- false hides adverts the filters missed
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL           -- time of the newest item in the story
 );
-CREATE INDEX IF NOT EXISTS idx_stories_updated ON stories(updated_at);
+CREATE INDEX IF NOT EXISTS stories_feed_idx ON stories (updated_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS story_items (
-    story_id    INTEGER NOT NULL REFERENCES stories(id),
-    item_id     INTEGER NOT NULL UNIQUE REFERENCES items(id),
-    similarity  REAL,
-    method      TEXT NOT NULL,                  -- seed | auto | llm
+    story_id    bigint NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    item_id     bigint NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
+    similarity  real,
+    method      text NOT NULL CHECK (method IN ('seed','auto','llm')),
     PRIMARY KEY (story_id, item_id)
 );
 
 CREATE TABLE IF NOT EXISTS llm_calls (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    purpose        TEXT NOT NULL,               -- same_story | summarize | faithfulness
-    model          TEXT NOT NULL,
-    input_tokens   INTEGER,
-    output_tokens  INTEGER,
-    latency_ms     INTEGER,
-    outcome        TEXT NOT NULL,               -- ok | error | refusal | invalid
-    created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+    id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    purpose        text NOT NULL,                 -- same_story | summarize | faithfulness
+    model          text NOT NULL,
+    input_tokens   integer,
+    output_tokens  integer,
+    latency_ms     integer,
+    outcome        text NOT NULL,                 -- ok | error | refusal | invalid
+    created_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS ai_audit_events (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    stage           text NOT NULL,                -- summarize | faithfulness
+    story_id        bigint,
+    issue           jsonb NOT NULL,
+    fallback_used   text NOT NULL,
+    prompt_version  text NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now()
 );
 """
 
 
-def connect() -> sqlite3.Connection:
-    path = get_settings().database_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+@lru_cache
+def get_pool() -> ConnectionPool:
+    return ConnectionPool(
+        get_settings().database_url,
+        min_size=1,
+        max_size=10,
+        kwargs={"row_factory": dict_row},
+        configure=_configure,
+        open=True,
+    )
+
+
+def _configure(conn: psycopg.Connection) -> None:
+    register_vector(conn)
+    conn.commit()
 
 
 @contextmanager
-def session() -> Iterator[sqlite3.Connection]:
-    conn = connect()
-    try:
+def session() -> Iterator[psycopg.Connection]:
+    """One transaction: commits on success, rolls back on error."""
+    with get_pool().connection() as conn:
         yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
 
 def init_db() -> None:
-    with session() as conn:
-        conn.executescript(SCHEMA)
+    # The extension must exist before the pool can register the vector type.
+    with psycopg.connect(get_settings().database_url) as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(724001)")  # two processes may start together
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        conn.execute(SCHEMA)
+        conn.execute("ALTER TABLE items ADD COLUMN IF NOT EXISTS embedding_model text")
+
+
+def close_db() -> None:
+    if get_pool.cache_info().currsize:
+        get_pool().close()
+        get_pool.cache_clear()
