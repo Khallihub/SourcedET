@@ -54,7 +54,8 @@ def _rebuild_stories(conn, story_ids: list[int]) -> None:
     )
     conn.execute(
         """UPDATE stories st SET summary_status='pending', title_en=NULL, title_am=NULL,
-                  summary_en=NULL, summary_am=NULL, headline=rest.headline, updated_at=rest.latest
+                  summary_en=NULL, summary_am=NULL, differs_en=NULL, differs_am=NULL,
+                  headline=rest.headline, updated_at=rest.latest
            FROM (SELECT si.story_id, max(i.published_at) AS latest,
                         (array_agg(i.title ORDER BY i.published_at))[1] AS headline
                  FROM story_items si JOIN items i ON i.id=si.item_id

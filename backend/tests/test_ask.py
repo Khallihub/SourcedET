@@ -40,12 +40,19 @@ def test_nothing_close_enough_means_no_guess_and_no_ai_call(monkeypatch):
     assert calls == []
 
 
+def test_a_question_about_one_story_stays_inside_it(monkeypatch, add_item, stories):
+    add_item("Fortune", "Coffee exports reach a record high this season")
+    stories()
+    assert [r["id"] for r in ask.find_reports("What happened?", 0.18, 14, story_id=2)] == [2]
+
+
 @pytest.mark.parametrize(
     ("draft", "check", "status"),
     [
         ({**DRAFT, "answerable": False}, GOOD, "declined"),
         ({**DRAFT, "cited_item_ids": []}, GOOD, "declined"),
         ({**DRAFT, "cited_item_ids": [1, 99]}, GOOD, "declined"),
+        ({**DRAFT, "answer": "It rose [1]. It fell [7]."}, GOOD, "declined"),
         (DRAFT, {"faithful": False, "unsupported_claims": ["18"]}, "declined"),
         (DRAFT, None, "declined"),
         (None, GOOD, "declined"),

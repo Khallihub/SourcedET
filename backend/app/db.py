@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS stories (
 );
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_en text;  -- AI titles, shown once checked
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_am text;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_en text; -- where outlets disagree, if they do
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_am text;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false; -- by an admin
 CREATE INDEX IF NOT EXISTS stories_feed_idx ON stories (updated_at DESC, id DESC);
 

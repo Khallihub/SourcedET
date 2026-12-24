@@ -52,6 +52,7 @@ def test_unsure_pairs_join_only_on_a_confident_yes(add_item, monkeypatch, answer
 
 DRAFT = {
     "title_en": "T", "title_am": "ር", "summary_en": "S", "summary_am": "ማ",
+    "differs_en": "", "differs_am": "",
     "topic": "other", "is_news": True,
 }
 
@@ -96,6 +97,39 @@ def test_only_checked_summaries_are_shown(
     assert story["summary_status"] == status
     assert (story["summary_en"] == "S") == (status == "ok")
     assert count == audits
+
+
+@pytest.mark.parametrize(
+    ("differs_en", "differs_am", "status", "shown"),
+    [
+        ("Capital says 18 [1]. Fortune says 17 [2].", "ካፒታል 18 [1]። ፎርቹን 17 [2]።", "ok", True),
+        ("Capital says 18 [1].", "ካፒታል 18 [1]።", "ok", False),  # one outlet cannot differ
+        ("Capital says 18 [1]. Fortune says 17 [2].", "", "ok", False),
+        ("Capital says 18 [1]. Someone says 17 [9].", "ካፒታል 18 [1]።", "fallback", False),
+    ],
+)
+def test_where_outlets_differ_needs_two_real_outlets(
+    db, client, add_item, monkeypatch, differs_en, differs_am, status, shown
+):
+    add_item("Capital", A)
+    add_item("Fortune", A + " today")
+    group()
+    draft = {**DRAFT, "summary_en": "S [1][2].", "summary_am": "ማ [1]።", "cited_item_ids": [1, 2],
+             "differs_en": differs_en, "differs_am": differs_am}
+    assert summarise_with(monkeypatch, draft, GOOD)[status] == 1
+    feed = client.get("/api/v1/feed").json()
+    assert feed["top"]["id"] == feed["stories"][0]["id"]
+    story = client.get(f"/api/v1/clusters/{feed['top']['id']}").json()
+    assert (story["differs_en"] is not None) == shown
+    if status == "ok":
+        assert feed["top"]["summary_en"] == "S."  # no source marks on cards
+        assert story["summary_en"] == "S [1][2]."
+
+
+def test_one_outlet_is_never_the_top_story(client, add_item):
+    add_item("Capital", A)
+    group()
+    assert client.get("/api/v1/feed").json()["top"] is None
 
 
 def test_article_text_cannot_break_out_of_its_tag():

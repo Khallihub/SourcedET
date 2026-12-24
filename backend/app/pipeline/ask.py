@@ -18,7 +18,10 @@ log = logging.getLogger("zena.ask")
 MAX_REPORTS = 8
 
 
-def find_reports(question: str, floor: float, days: int) -> list[dict]:
+def find_reports(
+    question: str, floor: float, days: int, story_id: int | None = None
+) -> list[dict]:
+    """The closest reports. Inside one chosen story every report counts, however close it is."""
     emb = get_embedder()
     vec = emb.embed([question], [detect_lang(question)])[0]
     with session() as conn:
@@ -33,12 +36,14 @@ def find_reports(question: str, floor: float, days: int) -> list[dict]:
                    JOIN stories st ON st.id = si.story_id
                    WHERE i.embedding_model = %(model)s AND st.is_news AND NOT st.hidden
                      AND i.published_at > now() - make_interval(days => %(days)s)
+                     AND (%(story)s::bigint IS NULL OR st.id = %(story)s)
                ) near WHERE sim >= %(floor)s ORDER BY sim DESC LIMIT %(limit)s""",
             {
                 "vec": vec,
                 "model": emb.name,
                 "days": days,
-                "floor": floor,
+                "floor": floor if story_id is None else -1,
+                "story": story_id,
                 "limit": MAX_REPORTS,
             },
         ).fetchall()
@@ -58,13 +63,13 @@ def _sources(reports: list[dict]) -> list[dict]:
     ]
 
 
-def answer(question: str) -> dict:
+def answer(question: str, story_id: int | None = None) -> dict:
     """{"status": answered | declined | unavailable, "answer": str | None, "citations": [...]}"""
     s = runtime.load()
     declined = {"status": "declined", "answer": None, "citations": []}
     if not s.ask_enabled:
         return {**declined, "status": "unavailable"}
-    reports = find_reports(question, s.ask_min_similarity, s.story_max_age_days)
+    reports = find_reports(question, s.ask_min_similarity, s.story_max_age_days, story_id)
     if not reports:
         return declined
 
@@ -76,7 +81,9 @@ def answer(question: str) -> dict:
             return declined
         by_id = {r["id"]: r for r in reports}
         cited = [by_id[i] for i in dict.fromkeys(draft["cited_item_ids"]) if i in by_id]
-        if not cited or not set(draft["cited_item_ids"]) <= set(by_id):
+        used = set(draft["cited_item_ids"])
+        # Every number in the answer must lead to a source we show.
+        if not used or not used <= set(by_id) or not prompts.marked_ids(draft["answer"]) <= used:
             audit("ask", None, {"problem": "bad citations", "draft": draft}, "declined")
             return declined
         # Checked against the cited reports only, so the sources shown must carry the answer.

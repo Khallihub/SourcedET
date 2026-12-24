@@ -61,8 +61,11 @@ def feed(
     if cursor:
         where.append("(st.updated_at, st.id) < (%(at)s, %(id)s)")
         args["at"], args["id"] = _parse_cursor(cursor)
-    sql = f"""
-        SELECT st.id, st.headline, st.title_en, st.title_am, st.summary_en, st.summary_am,
+    # Cards show the summary without its [12] source marks; the story page has the numbers.
+    select = f"""
+        SELECT st.id, st.headline, st.title_en, st.title_am,
+               regexp_replace(st.summary_en, '\\s*\\[\\d+\\]', '', 'g') AS summary_en,
+               regexp_replace(st.summary_am, '\\s*\\[\\d+\\]', '', 'g') AS summary_am,
                st.summary_status, st.topic, st.updated_at, src.sources, src.langs
         FROM stories st
         CROSS JOIN LATERAL (
@@ -74,11 +77,18 @@ def feed(
                   JOIN sources s ON s.id = i.source_id
                   WHERE si.story_id = st.id ORDER BY s.publisher, i.published_at) one_each
         ) src
-        WHERE {" AND ".join(where)}
-        ORDER BY st.updated_at DESC, st.id DESC
-        LIMIT %(limit)s"""
+        WHERE {" AND ".join(where)}"""
     with session() as conn:
-        rows = conn.execute(sql, args).fetchall()
+        rows = conn.execute(
+            f"{select} ORDER BY st.updated_at DESC, st.id DESC LIMIT %(limit)s", args
+        ).fetchall()
+        # The top story is the one most outlets carried in the last day. One outlet is not enough.
+        top = None if cursor else conn.execute(
+            f"""{select} AND st.updated_at > now() - interval '1 day'
+                AND json_array_length(src.sources) > 1
+                ORDER BY json_array_length(src.sources) DESC, st.updated_at DESC LIMIT 1""",
+            args,
+        ).fetchone()
         stale = conn.execute(
             f"""SELECT s.publisher FROM sources s WHERE s.enabled GROUP BY s.publisher
                 HAVING bool_and({STALE}) ORDER BY 1"""
@@ -87,6 +97,7 @@ def feed(
     # The id breaks ties: many posts share a timestamp.
     next_cursor = f"{rows[-1]['updated_at'].isoformat()}|{rows[-1]['id']}" if more else None
     return {
+        "top": top,
         "stories": rows,
         "next_cursor": next_cursor,
         "stale_publishers": [r["publisher"] for r in stale],
@@ -98,7 +109,7 @@ def cluster(story_id: int):
     with session() as conn:
         story = conn.execute(
             """SELECT id, headline, title_en, title_am, summary_en, summary_am, summary_status,
-                      topic, updated_at
+                      differs_en, differs_am, topic, updated_at
                FROM stories WHERE id=%s AND is_news AND NOT hidden""",
             (story_id,),
         ).fetchone()
@@ -106,7 +117,7 @@ def cluster(story_id: int):
             raise HTTPException(404, "story not found")
         items = conn.execute(
             f"""SELECT i.id, i.title, i.excerpt, i.url, i.lang, i.published_at,
-                       s.publisher AS source, coalesce({STALE}, false) AS stale
+                       s.publisher AS source, s.type AS via, coalesce({STALE}, false) AS stale
                 FROM story_items si JOIN items i ON i.id=si.item_id
                 JOIN sources s ON s.id=i.source_id
                 WHERE si.story_id=%s ORDER BY i.published_at""",
@@ -155,6 +166,7 @@ def put_preferences(body: Preferences, user: TelegramUser) -> Preferences:
 
 class Question(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=300)]
+    story_id: int | None = None  # ask about this story only
 
 
 @router.post("/ask")
@@ -173,4 +185,4 @@ def ask(body: Question, user: TelegramUser):
         conn.execute(
             "INSERT INTO ask_log (telegram_user_id, outcome) VALUES (%s, 'asked')", (user["id"],)
         )
-    return ask_news.answer(body.question)
+    return ask_news.answer(body.question, body.story_id)

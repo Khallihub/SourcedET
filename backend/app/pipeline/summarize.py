@@ -23,7 +23,7 @@ WORKERS = 4
 
 def _story_items(conn, story_id: int) -> list[dict]:
     return conn.execute(
-        """SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, s.name AS source_name
+        """SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, s.publisher AS source_name
            FROM story_items si JOIN items i ON i.id=si.item_id JOIN sources s ON s.id=i.source_id
            WHERE si.story_id=%s ORDER BY i.published_at LIMIT %s""",
         (story_id, MAX_ITEMS_PER_STORY),
@@ -54,18 +54,24 @@ def summarize_story(items: list[dict], story_id: int | None = None) -> dict | No
     if not draft["is_news"]:
         return draft  # hidden from the feed, so there is nothing to check
 
-    item_ids = [it["id"] for it in items]
-    cited = [i for i in draft["cited_item_ids"] if i in item_ids]
-    if not cited or len(cited) != len(draft["cited_item_ids"]):
+    outlets = {it["id"]: it["source_name"] for it in items}
+    differs = prompts.marked_ids(draft["differs_en"], draft["differs_am"])
+    used = prompts.marked_ids(draft["summary_en"], draft["summary_am"]) | differs
+    if not draft["cited_item_ids"] or not used | set(draft["cited_item_ids"]) <= set(outlets):
         audit("summarize", story_id, {"problem": "bad citations", "draft": draft})
         return None
+    # A difference needs two outlets, and must be readable in both languages.
+    if len({outlets[i] for i in differs}) < 2 or not (draft["differs_en"] and draft["differs_am"]):
+        draft = {**draft, "differs_en": "", "differs_am": ""}
 
     check = call_json(
         "faithfulness",
         prompts.FAITHFULNESS_SYSTEM,
         f"{source_block}\n\n<title_en>{draft['title_en']}</title_en>\n"
         f"<title_am>{draft['title_am']}</title_am>\n<summary_en>{draft['summary_en']}</summary_en>\n"
-        f"<summary_am>{draft['summary_am']}</summary_am>",
+        f"<summary_am>{draft['summary_am']}</summary_am>\n"
+        f"<differs_en>{draft['differs_en']}</differs_en>\n"
+        f"<differs_am>{draft['differs_am']}</differs_am>",
         prompts.FAITHFULNESS_SCHEMA,
     )
     if check is None:
@@ -92,6 +98,8 @@ def _process(story: dict) -> str:
         "title_am": result["title_am"] if result else None,
         "en": result["summary_en"] if result else None,
         "am": result["summary_am"] if result else None,
+        "differs_en": (result["differs_en"] or None) if result else None,
+        "differs_am": (result["differs_am"] or None) if result else None,
         "topic": result["topic"] if result else None,
         "is_news": result["is_news"] if result else True,
     }
@@ -100,6 +108,7 @@ def _process(story: dict) -> str:
         conn.execute(
             """UPDATE stories SET title_en=%(title_en)s, title_am=%(title_am)s,
                       summary_en=%(en)s, summary_am=%(am)s, topic=%(topic)s,
+                      differs_en=%(differs_en)s, differs_am=%(differs_am)s,
                       is_news=%(is_news)s, summary_status=%(status)s
                WHERE id=%(id)s AND %(n)s =
                    (SELECT least(count(*), 8) FROM story_items WHERE story_id=%(id)s)""",
