@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskSheet } from "@/components/AskSheet";
 import { Avatar } from "@/components/Avatar";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { LanguageSwitch } from "@/components/LanguageSwitch";
 import { ProfileSheet } from "@/components/ProfileSheet";
@@ -129,9 +130,15 @@ export default function Feed() {
 
       {stale.length > 0 && <p className="stale">{t.stale(stale.join(", "))}</p>}
 
-      {lead && <StoryCard story={lead} lead={top ? t.top : t.latest} />}
+      {lead && (
+        <ErrorBoundary key={`lead-${lead.id}`} quiet>
+          <StoryCard story={lead} lead={top ? t.top : t.latest} />
+        </ErrorBoundary>
+      )}
       {stories.filter((s) => s.id !== lead?.id).map((s) => (
-        <StoryCard key={s.id} story={s} />
+        <ErrorBoundary key={s.id} quiet>
+          <StoryCard story={s} />
+        </ErrorBoundary>
       ))}
 
       <div aria-live="polite">
@@ -170,13 +177,18 @@ export default function Feed() {
         </div>
       )}
       {sheet === "ask" && (
-        <AskSheet
-          suggestions={[...new Set([lead, ...stories])]
-            .filter((s) => s !== undefined)
-            .slice(0, 3)
-            .map((s) => ({ question: t.tellMore(title(s)), storyId: s.id }))}
-          onClose={() => setSheet(null)}
-        />
+        <ErrorBoundary onRetry={() => setSheet(null)}>
+          <AskSheet
+            suggestions={[
+              { question: t.whatsNew },
+              ...[...new Set([lead, ...stories])]
+                .filter((s) => s !== undefined)
+                .slice(0, 2)
+                .map((s) => ({ question: t.tellMore(title(s)), storyId: s.id })),
+            ]}
+            onClose={() => setSheet(null)}
+          />
+        </ErrorBoundary>
       )}
       {sheet === "profile" && (
         <ProfileSheet config={config} onTopics={() => setSheet("topics")}

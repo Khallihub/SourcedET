@@ -53,7 +53,7 @@
   body {
     background: var(--bg);
     color: var(--text);
-    font: 16px/1.55 system-ui, "Noto Sans Ethiopic", "Nyala", "Kefa", sans-serif;
+    font: 16px/1.55 system-ui, var(--font-ethiopic), "Noto Sans Ethiopic", "Nyala", "Kefa", sans-serif;
     overflow-wrap: anywhere;
   }
   main {

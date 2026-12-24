@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AskSheet } from "@/components/AskSheet";
 import { Cited } from "@/components/Cited";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { OutletMark } from "@/components/OutletMark";
 import { Photo } from "@/components/Photo";
@@ -116,79 +117,81 @@ export default function StoryPage() {
         </div>
       )}
       {story && (
-        <article>
-          <p className="meta">
-            {topic && <span className="topic" style={color}>{topic}</span>}
-            <time dateTime={story.updated_at}>{timeAgo(story.updated_at, lang)}</time>
-          </p>
-          <h1 className="headline">{title}</h1>
-          {otherTitle && (
-            <p className="mt-2 text-[15px] text-muted" lang={lang === "am" ? "en" : "am"}>
-              {otherTitle}
+        <ErrorBoundary onRetry={() => void load()}>
+          <article>
+            <p className="meta">
+              {topic && <span className="topic" style={color}>{topic}</span>}
+              <time dateTime={story.updated_at}>{timeAgo(story.updated_at, lang)}</time>
             </p>
-          )}
-          {pictured?.image_url && (
-            <figure className="mt-4">
-              <Photo url={pictured.image_url} className="max-h-[420px] w-full rounded-[18px] bg-surface object-contain" />
-              <figcaption className="mt-1 text-xs text-muted">{t.photo(pictured.source)}</figcaption>
-            </figure>
-          )}
-          {outlets > 1 && (
-            <dl className="mt-4 grid grid-cols-3 gap-2 *:flex *:flex-col-reverse *:justify-end *:rounded-[14px] *:bg-surface *:px-3 *:py-2.5 [&_dd]:text-lg [&_dd]:font-extrabold [&_dt]:text-xs [&_dt]:text-muted">
-              <div><dt>{t.outletCount}</dt><dd>{outlets}</dd></div>
-              <div>
-                <dt>{t.languages}</dt>
-                <dd>{langs.map((l) => (l === "am" ? "አማ" : "EN")).join(" · ")}</dd>
-              </div>
-              <div><dt>{t.span}</dt><dd>{timeSpan(items.map((i) => i.published_at), lang)}</dd></div>
-            </dl>
-          )}
-          {summary ? (
-            <section className="mt-3.5 rounded-[20px] bg-surface p-4" lang={lang}>
-              <p className="flex items-center gap-2 text-[13px] font-bold text-accent">
-                <Icon name="check" size={18} />
-                {t.checked}
+            <h1 className="headline">{title}</h1>
+            {otherTitle && (
+              <p className="mt-2 text-[15px] text-muted" lang={lang === "am" ? "en" : "am"}>
+                {otherTitle}
               </p>
-              <p className="lead">
-                <Cited text={summary} {...cited} />
-              </p>
-              {differs && (
-                <div className="mt-3.5 rounded-[14px] bg-note px-3.5 py-3 text-sm text-on-note [--accent:var(--on-note)]">
-                  <h2 className="mb-1 font-bold">{t.differs}</h2>
-                  <p><Cited text={differs} {...cited} /></p>
+            )}
+            {pictured?.image_url && (
+              <figure className="mt-4">
+                <Photo url={pictured.image_url} className="max-h-[420px] w-full rounded-[18px] bg-surface object-contain" />
+                <figcaption className="mt-1 text-xs text-muted">{t.photo(pictured.source)}</figcaption>
+              </figure>
+            )}
+            {outlets > 1 && (
+              <dl className="mt-4 grid grid-cols-3 gap-2 *:flex *:flex-col-reverse *:justify-end *:rounded-[14px] *:bg-surface *:px-3 *:py-2.5 [&_dd]:text-lg [&_dd]:font-extrabold [&_dt]:text-xs [&_dt]:text-muted">
+                <div><dt>{t.outletCount}</dt><dd>{outlets}</dd></div>
+                <div>
+                  <dt>{t.languages}</dt>
+                  <dd>{langs.map((l) => (l === "am" ? "አማ" : "EN")).join(" · ")}</dd>
                 </div>
-              )}
-            </section>
-          ) : (
-            <p className="checked">{t.noSummary}</p>
-          )}
-          <h2 className="section">{t.sources}</h2>
-          <ul className="sources">
-            {items.map((item, i) => (
-              <li key={item.id} id={`report-${item.id}`}>
-                <SourceLink url={item.url}>
-                  <div className="mb-2 flex items-center gap-2.5">
-                    <OutletMark name={item.source} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold">
-                        {item.source} <span className="num">{i + 1}</span>
-                      </p>
-                      <p className="text-[13px] text-muted">
-                        {t.via[item.via] ?? item.via} ·{" "}
-                        <time dateTime={item.published_at}>{timeAgo(item.published_at, lang)}</time>
-                      </p>
-                    </div>
-                    <span className="pill text-xs font-bold">{item.lang === "am" ? "አማ" : "EN"}</span>
+                <div><dt>{t.span}</dt><dd>{timeSpan(items.map((i) => i.published_at), lang)}</dd></div>
+              </dl>
+            )}
+            {summary ? (
+              <section className="mt-3.5 rounded-[20px] bg-surface p-4" lang={lang}>
+                <p className="flex items-center gap-2 text-[13px] font-bold text-accent">
+                  <Icon name="check" size={18} />
+                  {t.checked}
+                </p>
+                <p className="lead">
+                  <Cited text={summary} {...cited} />
+                </p>
+                {differs && (
+                  <div className="mt-3.5 rounded-[14px] bg-note px-3.5 py-3 text-sm text-on-note [--accent:var(--on-note)]">
+                    <h2 className="mb-1 font-bold">{t.differs}</h2>
+                    <p><Cited text={differs} {...cited} /></p>
                   </div>
-                  <p className="title">{item.title}</p>
-                  {item.excerpt && <p className="excerpt">{item.excerpt}</p>}
-                  {item.stale && <p className="excerpt">{t.staleItem}</p>}
-                  <p className="read">{t.readOn(item.source)} ↗</p>
-                </SourceLink>
-              </li>
-            ))}
-          </ul>
-        </article>
+                )}
+              </section>
+            ) : (
+              <p className="checked">{t.noSummary}</p>
+            )}
+            <h2 className="section">{t.sources}</h2>
+            <ul className="sources">
+              {items.map((item, i) => (
+                <li key={item.id} id={`report-${item.id}`}>
+                  <SourceLink url={item.url}>
+                    <div className="mb-2 flex items-center gap-2.5">
+                      <OutletMark name={item.source} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold">
+                          {item.source} <span className="num">{i + 1}</span>
+                        </p>
+                        <p className="text-[13px] text-muted">
+                          {t.via[item.via] ?? item.via} ·{" "}
+                          <time dateTime={item.published_at}>{timeAgo(item.published_at, lang)}</time>
+                        </p>
+                      </div>
+                      <span className="pill text-xs font-bold">{item.lang === "am" ? "አማ" : "EN"}</span>
+                    </div>
+                    <p className="title">{item.title}</p>
+                    {item.excerpt && <p className="excerpt">{item.excerpt}</p>}
+                    {item.stale && <p className="excerpt">{t.staleItem}</p>}
+                    <p className="read">{t.readOn(item.source)} ↗</p>
+                  </SourceLink>
+                </li>
+              ))}
+            </ul>
+          </article>
+        </ErrorBoundary>
       )}
       {story && canAsk && (
         <div className="fixed inset-x-0 bottom-0 border-t border-line bg-surface px-4 pt-3 pb-[calc(16px+env(safe-area-inset-bottom))]">
@@ -200,13 +203,15 @@ export default function StoryPage() {
         </div>
       )}
       {story && asking && (
-        <AskSheet
-          storyId={story.id}
-          suggestions={[...t.storyQuestions, ...(outlets > 1 ? [t.differQuestion] : [])].map(
-            (question) => ({ question }),
-          )}
-          onClose={() => setAsking(false)}
-        />
+        <ErrorBoundary onRetry={() => setAsking(false)}>
+          <AskSheet
+            storyId={story.id}
+            suggestions={[...t.storyQuestions, ...(outlets > 1 ? [t.differQuestion] : [])].map(
+              (question) => ({ question }),
+            )}
+            onClose={() => setAsking(false)}
+          />
+        </ErrorBoundary>
       )}
     </main>
   );
