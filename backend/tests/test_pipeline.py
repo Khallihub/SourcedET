@@ -237,7 +237,7 @@ def test_a_busy_model_hands_over_to_the_backup(db, monkeypatch, status, works, a
     monkeypatch.setattr(llm, "_client", lambda: client)
     monkeypatch.setattr(llm, "_busy_until", {})
     for name, value in {"llm_enabled": True, "gemini_api_key": "x", "llm_model": "main",
-                        "llm_backup_model": "backup"}.items():
+                        "llm_backup_model": "backup", "llm_reader_model": ""}.items():
         monkeypatch.setattr(get_settings(), name, value)
     for _ in range(2):
         if works:
@@ -246,6 +246,56 @@ def test_a_busy_model_hands_over_to_the_backup(db, monkeypatch, status, works, a
             with pytest.raises(AIUnavailable):
                 llm.call_json("ask", "s", "u", {})
     assert calls == asked
+
+
+def test_a_used_up_day_is_not_asked_again_and_again(monkeypatch, db):
+    from google.genai import errors
+
+    from app.config import get_settings
+    from app.pipeline import llm
+
+    calls = []
+
+    def generate(model, **_):
+        calls.append(model)
+        raise errors.APIError(429, {"error": {"message": "GenerateRequestsPerDayPerProject"}})
+
+    client = type("C", (), {"models": type("M", (), {"generate_content": staticmethod(generate)})})
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    monkeypatch.setattr(llm, "_busy_until", {})
+    for name, value in {"llm_enabled": True, "gemini_api_key": "x", "llm_model": "main",
+                        "llm_backup_model": "b1, b2", "llm_reader_model": "reader"}.items():
+        monkeypatch.setattr(get_settings(), name, value)
+    for _ in range(2):
+        with pytest.raises(AIUnavailable):
+            llm.call_json("summarize", "s", "u", {})
+    assert calls == ["main", "b1", "b2"] and llm.out_of_models()
+    with pytest.raises(AIUnavailable):
+        llm.call_json("ask", "s", "u", {}, wait=False)
+    assert calls[-1] == "reader"  # background work never touches this one
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_what_the_ai_could_not_judge_is_judged_later(db, add_item, monkeypatch, same):
+    replies = [AIUnavailable("used up")]
+
+    def fake(*_a, **_k):
+        if replies:
+            raise replies.pop()
+        return {"same_event": same, "confidence": "high", "reason": ""}
+
+    monkeypatch.setattr(cluster, "call_json", fake)
+    monkeypatch.setattr(cluster, "out_of_models", lambda: True)
+    monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
+    add_item("Capital", A)
+    add_item("Fortune", B)
+    assert group()["seed"] == 2  # both are in the feed meanwhile
+    monkeypatch.setattr(cluster, "out_of_models", lambda: False)
+    assert group()["llm"] == int(same)
+    with db() as conn:
+        row = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE undecided) AS open, "
+                           "count(DISTINCT story_id) AS stories FROM story_items").fetchone()
+    assert (row["n"], row["open"], row["stories"]) == (2, 0, 2 - same)
 
 
 def test_background_work_keeps_to_the_rate_limit(monkeypatch):

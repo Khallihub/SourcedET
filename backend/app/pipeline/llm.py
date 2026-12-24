@@ -48,6 +48,7 @@ PRICES = {
 DEAREST = max(PRICES.values())
 
 BUSY_SECONDS = 120  # after a busy answer, go straight to the backup model for this long
+USED_UP_SECONDS = 600  # a used-up day is tried again this often, so new credit is noticed soon
 _busy_until: dict[str, float] = {}
 _recent: dict[str, deque] = defaultdict(deque)  # when each model was last called
 _turn = threading.Lock()
@@ -139,9 +140,13 @@ def call_json(
         max_output_tokens=max_tokens,  # thinking counts towards this too
         thinking_config=types.ThinkingConfig(thinking_level=s.llm_effort.upper()),
     )
-    models = [m for m in (s.llm_model, s.llm_backup_model) if m]
-    if len(models) > 1 and time.monotonic() < _busy_until.get(models[0], 0):
-        models = models[1:]
+    models = [s.llm_model, *(m.strip() for m in s.llm_backup_model.split(","))]
+    if not wait:
+        models.append(s.llm_reader_model)
+    models = [m for m in dict.fromkeys(models) if m]
+    models = [m for m in models if time.monotonic() >= _busy_until.get(m, 0)]
+    if not models:
+        raise AIUnavailable("every model is busy or used up for now")
     for model in models:
         _take_turn(model, wait)
         started = time.monotonic()
@@ -151,15 +156,30 @@ def call_json(
         except Exception as exc:  # the SDK has already retried what is worth retrying
             log.warning("%s: no answer from %s (%s: %s)", purpose, model, type(exc).__name__, exc)
             _log_call(purpose, model, None, _ms(started), "error")
+            if _used_up(exc):
+                _busy_until[model] = time.monotonic() + USED_UP_SECONDS
+            elif _busy(exc) and model != models[-1]:
+                _busy_until[model] = time.monotonic() + BUSY_SECONDS
             if model == models[-1] or not _busy(exc):
                 raise AIUnavailable(str(exc)) from exc
-            _busy_until[model] = time.monotonic() + BUSY_SECONDS
 
     data, outcome = _read(response)
     if outcome != "ok":
         log.warning("%s: unusable answer (%s)", purpose, outcome)
     _log_call(purpose, model, response.usage_metadata, _ms(started), outcome)
     return data
+
+
+def _used_up(exc: Exception) -> bool:
+    """The provider's limit for the whole day, not only for this minute."""
+    return isinstance(exc, errors.APIError) and exc.code == 429 and "PerDay" in str(exc)
+
+
+def out_of_models() -> bool:
+    """True while background work has no model left, so waiting a minute would not help."""
+    s = get_settings()
+    models = [m.strip() for m in f"{s.llm_model},{s.llm_backup_model}".split(",") if m.strip()]
+    return all(time.monotonic() < _busy_until.get(m, 0) for m in models)
 
 
 def _busy(exc: Exception) -> bool:

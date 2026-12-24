@@ -105,6 +105,9 @@ CREATE TABLE IF NOT EXISTS story_items (
     PRIMARY KEY (story_id, item_id)
 );
 
+-- Stands alone only because the AI could not be asked. Judged again once it can (cluster.py).
+ALTER TABLE story_items ADD COLUMN IF NOT EXISTS undecided boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS llm_calls (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     purpose        text NOT NULL,                 -- same_story | summarize | faithfulness
