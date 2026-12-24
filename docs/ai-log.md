@@ -22,6 +22,9 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | Answered an English question in Amharic | The same live reading | The question's language is named in the request and checked in the answer |
 | Declined "What is the latest news?", because the question is close to no single report | Testing on the live server like a first-time reader | General questions are answered from the day's main stories (prompts v6) |
 | Its phone filter knew only 09 numbers: 07 mobiles, landlines and emails would have been stored | Comparing the code with a production checklist | All forms are hidden, with prices, years and reference numbers as counter-examples in the tests |
+| Called an outlet that criticised a reform "the opposition", and let one side speak three times | First real run of "Different views" on the constitutional amendment | Plain code marks outlets as commentary and keeps one view per group and position |
+| Searching by closeness alone brought back reports that sounded like the state version | Reading the ranked results by hand | Every outlet gets its turn, and state media at most two places |
+| Our code treated "the AI cannot be asked" as "not the same story" for good, after waiting 80 seconds each time | The free daily AI limit ran out on the live server | Such reports appear alone and are judged again later (`pipeline/cluster.py`) |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
@@ -39,3 +42,7 @@ stand-in AI replies only; not yet measured with the real model.
 settings changed. A test runs Google's real SDK against a fake server. First real run: 164 reports,
 4 groups across outlets, 3 right and 1 wrong (see the table). The free tier's 15 requests
 a minute were blocking "same story?" checks and counting them as "no"; calls are now paced and retried.
+
+**Prompts v7.** One question now decides grouping: do both reports name the same specific thing? It joins an
+outlet's repeated interviews on one issue. On 11 hand-picked real pairs (6 that belong together, 5 that do
+not) `gemini-3.5-flash-lite` got all 11 right. That is a small set, chosen by us, so read groups by hand.
