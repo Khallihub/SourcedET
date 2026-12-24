@@ -1,0 +1,257 @@
+"""Admin panel endpoints. Every one needs the X-Admin-Secret header."""
+
+import re
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+
+from app import runtime
+from app.api.auth import admin
+from app.db import session
+from app.ingest.plugins import PLUGINS
+from app.ingest.runner import fetch_source, http_client, insert_source
+from app.pipeline.llm import ai_off_reason, spent_today_usd
+from app.pipeline.prompts import TOPICS
+
+router = APIRouter(prefix="/api/v1/admin", dependencies=[Depends(admin)])
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]
+
+
+class SourceIn(BaseModel):
+    name: Name
+    publisher: Name  # feeds of one outlet share this, so an outlet never counts twice
+    type: Literal[tuple(PLUGINS)]
+    url: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
+    lang: Literal["am", "en", "mixed"]
+    enabled: bool = True
+    fetch_minutes: int = Field(10, ge=5, le=1440)
+    link_selector: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+
+    @model_validator(mode="after")
+    def _tidy(self):
+        self.url = PLUGINS[self.type].clean_url(self.url)
+        return self
+
+
+def _no_duplicate(conn, body: SourceIn, source_id: str = "") -> None:
+    row = conn.execute(
+        "SELECT name FROM sources WHERE type=%s AND lower(url)=lower(%s) AND id<>%s",
+        (body.type, body.url, source_id),
+    ).fetchone()
+    if row:
+        raise HTTPException(409, f"This address is already used by {row['name']}")
+
+
+def _rebuild_stories(conn, story_ids: list[int]) -> None:
+    """After items left: drop empty stories, and write the others again from what remains."""
+    conn.execute(
+        """DELETE FROM stories st WHERE id = ANY(%s)
+           AND NOT EXISTS (SELECT 1 FROM story_items si WHERE si.story_id = st.id)""",
+        (story_ids,),
+    )
+    conn.execute(
+        """UPDATE stories st SET summary_status='pending', title_en=NULL, title_am=NULL,
+                  summary_en=NULL, summary_am=NULL, headline=rest.headline, updated_at=rest.latest
+           FROM (SELECT si.story_id, max(i.published_at) AS latest,
+                        (array_agg(i.title ORDER BY i.published_at))[1] AS headline
+                 FROM story_items si JOIN items i ON i.id=si.item_id
+                 WHERE si.story_id = ANY(%s) GROUP BY si.story_id) rest
+           WHERE st.id = rest.story_id""",
+        (story_ids,),
+    )
+
+
+@router.get("/overview")
+def overview():
+    with session() as conn:
+        counts = conn.execute(
+            """SELECT (SELECT count(*) FROM items) AS items,
+                      (SELECT count(*) FROM stories) AS stories,
+                      (SELECT count(*) FROM stories WHERE summary_status='ok') AS summarised,
+                      (SELECT count(*) FROM (SELECT 1 FROM story_items GROUP BY story_id
+                                             HAVING count(*) > 1) g) AS grouped,
+                      (SELECT count(*) FROM llm_calls
+                       WHERE created_at > now() - interval '1 day') AS ai_calls_24h"""
+        ).fetchone()
+        rejected = conn.execute(
+            """SELECT id, stage, story_id, issue, created_at FROM ai_audit_events
+               ORDER BY id DESC LIMIT 20"""
+        ).fetchall()
+    return {
+        **counts,
+        "ai_off_reason": ai_off_reason(),
+        "ai_spent_today_usd": round(spent_today_usd(), 4),
+        "worker_seen": runtime.get_state("worker_seen"),
+        "last_cycle": runtime.get_state("last_cycle"),
+        "fetch_requested": runtime.get_state("run_requested") is not None,
+        "rejected": rejected,
+    }
+
+
+@router.post("/ingest", status_code=202)
+def request_ingest():
+    """Leaves a note for the worker, which looks every 15 seconds. Nothing is fetched here."""
+    runtime.set_state("run_requested", {"at": datetime.now(UTC).isoformat()})
+    return {"queued": True}
+
+
+@router.get("/sources")
+def list_sources():
+    quiet = runtime.load().source_quiet_hours
+    with session() as conn:
+        rows = conn.execute(
+            """SELECT s.*, count(i.id) AS item_count, max(i.published_at) AS newest_item_at,
+                      coalesce(max(i.published_at) < now() - make_interval(hours => %s), false)
+                          AS quiet
+               FROM sources s LEFT JOIN items i ON i.source_id=s.id
+               GROUP BY s.id ORDER BY s.publisher, s.type""",
+            (quiet,),
+        ).fetchall()
+    return {"sources": rows, "types": {key: p.label for key, p in PLUGINS.items()}}
+
+
+@router.post("/sources/preview")
+def preview_source(body: SourceIn):
+    """Read the source once and show what would come in. Nothing is stored."""
+    src = {**body.model_dump(), "id": "preview"}
+    try:
+        with http_client() as client:
+            items = fetch_source(src, client)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(422, f"Could not read this source: {exc}") from exc
+    items.sort(key=lambda i: i.published_at, reverse=True)
+    return {
+        "count": len(items),
+        "items": [
+            {"title": i.title, "url": i.url, "published_at": i.published_at, "lang": i.lang}
+            for i in items[:8]
+        ],
+    }
+
+
+@router.post("/sources", status_code=201)
+def add_source(body: SourceIn):
+    slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-") or "source"
+    with session() as conn:
+        _no_duplicate(conn, body)
+        source_id, n = f"{body.type}-{slug}", 1
+        while conn.execute("SELECT 1 FROM sources WHERE id=%s", (source_id,)).fetchone():
+            n += 1
+            source_id = f"{body.type}-{slug}-{n}"
+        insert_source(conn, {**body.model_dump(), "id": source_id})
+    return {"id": source_id}
+
+
+@router.put("/sources/{source_id}")
+def update_source(source_id: str, body: SourceIn):
+    with session() as conn:
+        _no_duplicate(conn, body, source_id)
+        found = conn.execute(
+            """UPDATE sources SET name=%(name)s, publisher=%(publisher)s, type=%(type)s,
+                      url=%(url)s, lang=%(lang)s, enabled=%(enabled)s,
+                      fetch_minutes=%(fetch_minutes)s, link_selector=%(link_selector)s,
+                      status=CASE WHEN url<>%(url)s OR type<>%(type)s THEN 'unknown'
+                                  ELSE status END
+               WHERE id=%(id)s""",
+            {**body.model_dump(), "id": source_id},
+        ).rowcount
+    if not found:
+        raise HTTPException(404, "source not found")
+    return {"id": source_id}
+
+
+@router.delete("/sources/{source_id}")
+def remove_source(source_id: str):
+    """Remove the source and its news. To stop reading but keep the news, pause it instead."""
+    with session() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM sources WHERE id=%s FOR UPDATE", (source_id,)
+        ).fetchone():
+            raise HTTPException(404, "source not found")
+        touched = conn.execute(
+            """SELECT DISTINCT si.story_id FROM story_items si JOIN items i ON i.id=si.item_id
+               WHERE i.source_id=%s""",
+            (source_id,),
+        ).fetchall()
+        removed = conn.execute("DELETE FROM items WHERE source_id=%s", (source_id,)).rowcount
+        _rebuild_stories(conn, [r["story_id"] for r in touched])
+        conn.execute("DELETE FROM sources WHERE id=%s", (source_id,))
+    return {"removed_items": removed}
+
+
+@router.get("/stories")
+def list_stories(q: Annotated[str, Query(max_length=100)] = "", grouped: bool = False):
+    with session() as conn:
+        return conn.execute(
+            """SELECT st.id, st.headline, st.topic, st.summary_status, st.is_news, st.hidden,
+                      st.updated_at,
+                      json_agg(json_build_object('id', i.id, 'title', i.title, 'url', i.url,
+                          'publisher', s.publisher, 'similarity', si.similarity,
+                          'method', si.method) ORDER BY i.published_at) AS items
+               FROM stories st JOIN story_items si ON si.story_id=st.id
+               JOIN items i ON i.id=si.item_id JOIN sources s ON s.id=i.source_id
+               GROUP BY st.id
+               HAVING (NOT %(grouped)s OR count(*) > 1)
+                  AND (%(q)s = '' OR bool_or(strpos(lower(i.title), lower(%(q)s)) > 0))
+               ORDER BY st.updated_at DESC, st.id DESC LIMIT 60""",
+            {"q": q.strip(), "grouped": grouped},
+        ).fetchall()
+
+
+class StoryPatch(BaseModel):
+    hidden: bool
+
+
+@router.patch("/stories/{story_id}")
+def hide_story(story_id: int, body: StoryPatch):
+    with session() as conn:
+        # Showing a story again also overrules the AI when it called real news an advert.
+        found = conn.execute(
+            """UPDATE stories SET hidden=%(hidden)s, is_news = is_news OR NOT %(hidden)s
+               WHERE id=%(id)s""",
+            {"hidden": body.hidden, "id": story_id},
+        ).rowcount
+    if not found:
+        raise HTTPException(404, "story not found")
+    return {"hidden": body.hidden}
+
+
+@router.post("/stories/{story_id}/split/{item_id}", status_code=201)
+def split_story(story_id: int, item_id: int):
+    """Take one report out of a wrong group and give it its own story."""
+    with session() as conn:
+        members = conn.execute(
+            """SELECT i.id, i.title, i.published_at FROM story_items si
+               JOIN items i ON i.id=si.item_id WHERE si.story_id=%s FOR UPDATE OF si""",
+            (story_id,),
+        ).fetchall()
+        item = next((m for m in members if m["id"] == item_id), None)
+        if item is None:
+            raise HTTPException(404, "this report is not in this story")
+        if len(members) == 1:
+            raise HTTPException(409, "this story has only one report")
+        new_id = conn.execute(
+            "INSERT INTO stories (headline, updated_at) VALUES (%s, %s) RETURNING id",
+            (item["title"], item["published_at"]),
+        ).fetchone()["id"]
+        conn.execute(
+            """UPDATE story_items SET story_id=%s, method='seed', similarity=NULL
+               WHERE item_id=%s""",
+            (new_id, item_id),
+        )
+        _rebuild_stories(conn, [story_id])
+    return {"id": new_id}
+
+
+@router.get("/settings")
+def get_settings_():
+    return {"settings": runtime.load(), "all_topics": TOPICS}
+
+
+@router.put("/settings")
+def put_settings(body: runtime.RuntimeSettings) -> runtime.RuntimeSettings:
+    runtime.save(body)
+    return body

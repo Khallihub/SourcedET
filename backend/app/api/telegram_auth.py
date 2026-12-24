@@ -31,9 +31,12 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = MAX_AGE_SE
     if not hmac.compare_digest(expected, received_hash):
         raise InvalidInitData("bad hash")
 
-    auth_date = int(pairs.get("auth_date", "0"))
-    if max_age and time.time() - auth_date > max_age:
+    try:
+        auth_date = int(pairs["auth_date"])
+        user = json.loads(pairs["user"])
+        int(user["id"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise InvalidInitData("no user or date") from exc
+    if time.time() - auth_date > max_age:
         raise InvalidInitData("initData expired")
-
-    user = json.loads(pairs["user"]) if "user" in pairs else {}
     return {"user": user, "auth_date": auth_date}

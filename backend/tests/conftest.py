@@ -1,4 +1,5 @@
 import os
+from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
@@ -12,7 +13,8 @@ os.environ.update(
     EMBEDDER="hash",
     SIM_ASK_LLM="0.4",
     SIM_AUTO_MERGE="0.8",
-    ADMIN_SECRET="test-secret",
+    ADMIN_SECRET="test-secret-long-enough",
+    TELEGRAM_BOT_TOKEN="123456:TEST-TOKEN",
 )
 
 
@@ -23,7 +25,8 @@ def db():
     init_db()
     with psycopg.connect(TEST_DB) as conn:
         conn.execute(
-            "TRUNCATE sources, items, stories, story_items, llm_calls, ai_audit_events "
+            "TRUNCATE sources, items, stories, story_items, llm_calls, ai_audit_events, "
+            "app_state, user_preferences, ask_log "
             "RESTART IDENTITY CASCADE"
         )
     return session
@@ -33,18 +36,44 @@ def db():
 def add_item(db):
     """add_item("Fana", "headline") stores one item as if that outlet had published it."""
     from app.ingest.normalize import RawItem, detect_lang
-    from app.ingest.runner import _upsert_source, store_items
+    from app.ingest.runner import insert_source, store_items
 
     count = 0
 
-    def add(publisher: str, title: str, excerpt: str = "", at: str = "2026-12-24T05:00:00Z") -> int:
+    def add(publisher: str, title: str, excerpt: str = "", at: str | None = None) -> int:
         nonlocal count
         count += 1
         src = {"id": publisher.lower(), "publisher": publisher, "name": publisher,
                "type": "rss", "url": "x", "lang": "en"}
+        at = at or (datetime.now(UTC) - timedelta(hours=1)).replace(microsecond=0).isoformat()
         item = RawItem(src["id"], f"https://a/{count}", title, excerpt, at, detect_lang(title))
         with db() as conn:
-            _upsert_source(conn, src)
+            if not conn.execute("SELECT 1 FROM sources WHERE id=%s", (src["id"],)).fetchone():
+                insert_source(conn, src)
             return store_items(conn, publisher, [item])
 
     return add
+
+
+@pytest.fixture
+def client(db):
+    from fastapi.testclient import TestClient
+
+    from app.api.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def stories(add_item):
+    """stories() embeds and groups everything added so far."""
+
+    def build() -> dict:
+        from app.pipeline.cluster import run_clustering
+        from app.pipeline.embed import embed_new_items
+
+        embed_new_items()
+        return run_clustering()
+
+    return build
