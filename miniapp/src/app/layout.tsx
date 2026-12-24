@@ -16,7 +16,7 @@ const ethiopic = Noto_Sans_Ethiopic({
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "ZenaPulse ዜና",
+  title: "Zena Plus ዜና",
   description: "Ethiopian news from many outlets, each story once, with every source.",
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };

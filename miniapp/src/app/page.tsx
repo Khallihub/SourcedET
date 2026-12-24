@@ -90,7 +90,7 @@ export default function Feed() {
               <span className="brand max-[374px]:hidden" lang="am" aria-hidden="true">ዜ</span>
               <div>
                 <h1 className="text-[19px] leading-tight font-extrabold tracking-tight whitespace-nowrap">
-                  ZenaPulse <span className="text-gold" lang="am">ዜና</span>
+                  Zena <span className="text-gold">Plus</span>
                 </h1>
                 <p className="mt-0.5 text-xs whitespace-nowrap text-mist">{now?.date ?? "\u00a0"}</p>
               </div>

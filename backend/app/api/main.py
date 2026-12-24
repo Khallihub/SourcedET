@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
     close_db()
 
 
-app = FastAPI(title="ZenaPulse API", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="Zena Plus API", version="0.2.0", lifespan=lifespan)
 protect.install(app)
 app.add_middleware(  # added last, so it wraps the rest: refusals are readable in the browser too
     CORSMiddleware,

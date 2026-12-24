@@ -7,7 +7,7 @@ by the reader. We never ask for a phone number.
 from app.db import session
 from app.ingest.normalize import image_link
 
-# A Plus plan that ran out counts as free everywhere, without a clean-up job.
+# A Premium plan that ran out counts as free everywhere, without a clean-up job.
 PLAN = """CASE WHEN plan='plus' AND (plan_until IS NULL OR plan_until > now())
     THEN 'plus' ELSE 'free' END"""
 PROFILE = f"""telegram_user_id AS id, first_name, last_name, username, photo_url, language, topics,

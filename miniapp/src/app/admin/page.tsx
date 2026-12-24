@@ -18,7 +18,7 @@ function Brand() {
       <span className="brand size-[38px]! rounded-[11px]! text-xl!" lang="am" aria-hidden="true">ዜ</span>
       <div className="leading-tight">
         <p className="font-display font-extrabold text-white">
-          ZenaPulse <span className="text-gold" lang="am">ዜና</span>
+          Zena <span className="text-gold">Plus</span>
         </p>
         <p className="text-xs text-mist">Admin console</p>
       </div>

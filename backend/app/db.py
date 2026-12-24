@@ -3,7 +3,7 @@
 sources      registry + health of each feed          items        one row per article / post
 stories      items about the same event              story_items  which items belong to which story
 llm_calls    every AI call (tokens, time, result)    ai_audit_events  every AI answer we rejected
-users        readers: Telegram profile, choices, plan   payments  what was paid for Plus
+users        readers: Telegram profile, choices, plan   payments  what was paid for Premium
 """
 
 from collections.abc import Iterator
@@ -160,7 +160,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url text;
 -- Optional, typed by the reader:
 ALTER TABLE users ADD COLUMN IF NOT EXISTS city text NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS occupation text NOT NULL DEFAULT '';
--- Subscription. Plus without an end date does not expire.
+-- Subscription. Premium without an end date does not expire.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan text NOT NULL DEFAULT 'free'
     CHECK (plan IN ('free','plus'));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS plan_until timestamptz;
@@ -172,7 +172,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT fals
 ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 
-CREATE TABLE IF NOT EXISTS payments (              -- Plus through Chapa (app/payments.py)
+CREATE TABLE IF NOT EXISTS payments (              -- Premium through Chapa (app/payments.py)
     tx_ref            text PRIMARY KEY,            -- ours, random
     telegram_user_id  bigint REFERENCES users(telegram_user_id) ON DELETE SET NULL,
     amount_birr       integer NOT NULL,

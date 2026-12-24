@@ -12,7 +12,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
 
-    # Payments for Plus (app/payments.py). Empty key = off.
+    # Payments for Premium (app/payments.py). Empty key = off.
     chapa_secret_key: str = ""
     chapa_live: bool = False  # a live key takes real money only with this on
 

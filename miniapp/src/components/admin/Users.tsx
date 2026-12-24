@@ -6,7 +6,7 @@ import { timeAgo } from "@/lib/i18n";
 import { Avatar } from "../Avatar";
 import { Badge, field, Head, pick, Problem, quiet } from "./ui";
 
-const SHOW = { all: "Everyone", requests: "Asked for Plus", plus: "Plus", blocked: "Blocked" };
+const SHOW = { all: "Everyone", requests: "Asked for Premium", plus: "Premium", blocked: "Blocked" };
 const date = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
 
 export function Users() {
@@ -72,18 +72,18 @@ export function Users() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {u.blocked && <Badge tone="bad">Blocked</Badge>}
-              {u.plus_requested_at && <Badge tone="warn">Asked for Plus {timeAgo(u.plus_requested_at, "en")}</Badge>}
+              {u.plus_requested_at && <Badge tone="warn">Asked for Premium {timeAgo(u.plus_requested_at, "en")}</Badge>}
               <Badge tone={u.plan === "plus" ? "good" : "off"}>
-                {u.plan === "plus" ? `Plus ${u.plan_until ? `until ${date(u.plan_until)}` : ""}` : "Free"}
+                {u.plan === "plus" ? `Premium ${u.plan_until ? `until ${date(u.plan_until)}` : ""}` : "Free"}
               </Badge>
             </div>
             <div className="flex flex-wrap gap-2">
               <button className={quiet} onClick={() => change(u, { plan: "plus", plus_days: 30 })}>
-                {u.plan === "plus" ? "Renew: 30 days from today" : "Give Plus for 30 days"}
+                {u.plan === "plus" ? "Renew: 30 days from today" : "Give Premium for 30 days"}
               </button>
               {(u.plan === "plus" || u.plus_requested_at) && (
                 <button className={quiet} onClick={() => change(u, { plan: "free" })}>
-                  {u.plan === "plus" ? "End Plus" : "Decline"}
+                  {u.plan === "plus" ? "End Premium" : "Decline"}
                 </button>
               )}
               <button className={quiet} onClick={() => change(u, { blocked: !u.blocked })}>

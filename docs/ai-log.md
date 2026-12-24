@@ -79,3 +79,6 @@ The first two real test payments showed one more gap: Chapa adds its 2.5% fee, s
 a headline. Most were right: an invented 17-year-old, a wrong Ethiopian-to-Gregorian date, a campaign
 "launched" that no report said was launched. So the check stays as strict. The writer now gets the
 objections and one more try, which must pass every check again.
+
+**A new name (25 Dec).** ZenaPulse is now **Zena Plus**. The paid plan was called Plus, so it is now
+Premium. The bot's address (`@ZenaPulseBot`) and the code's own names (`plan='plus'`) stay as they were.

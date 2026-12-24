@@ -1,4 +1,4 @@
-"""The daily digest: the day's main stories, sent by the bot to Plus readers at the hour they chose.
+"""The daily digest: the day's main stories, sent by the bot to Premium readers at their hour.
 
 The worker calls send_due() on every tick. A reader is marked before the message goes out, so a
 crash can cost one digest but never sends two.
@@ -18,8 +18,8 @@ log = logging.getLogger("zena.digest")
 STORIES = 5
 BATCH = 100  # per tick, so news collection is never held up for long
 TEXT = {
-    "en": ("Your news today", "Open ZenaPulse", "sources"),
-    "am": ("የዛሬ ዜናዎችዎ", "ZenaPulseን ክፈት", "ምንጮች"),
+    "en": ("Your news today", "Open Zena Plus", "sources"),
+    "am": ("የዛሬ ዜናዎችዎ", "ዜና ፕላስን ክፈት", "ምንጮች"),
 }
 
 

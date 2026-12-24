@@ -1,4 +1,4 @@
-# ZenaPulse (ዜና)
+# Zena Plus (ዜና)
 
 Ethiopian news from many outlets inside Telegram: each story once, with every source behind it.
 Built for DevFest Addis 2026, Challenge 01.
@@ -53,14 +53,14 @@ new type, add one class to `backend/app/ingest/plugins.py`; the panel offers it 
 A picture is a link to the outlet's own file, shown with the outlet's name. We never copy it, and
 **Settings** can switch all pictures off.
 
-## Readers, Plus and the daily digest
+## Readers, Premium and the daily digest
 
 At sign-in we store the name, username and photo link that Telegram sends. City and work are optional.
-Readers can delete all of it under **Profile and settings**. Plus gives more questions a day and a
-daily digest from the bot. Without a payment key a reader asks for Plus, and an admin gives it
+Readers can delete all of it under **Profile and settings**. Premium gives more questions a day and a
+daily digest from the bot. Without a payment key a reader asks for Premium, and an admin gives it
 under **Users**. The worker sends the digest, once `TELEGRAM_BOT_TOKEN` is set.
 
-## Paying for Plus
+## Paying for Premium
 
 With `CHAPA_SECRET_KEY` and a price under **Settings**, readers pay on [Chapa](https://chapa.co)'s page
 with Telebirr, a bank app or a card, and get 30 days. Nothing renews by itself. Chapa's messages
@@ -69,7 +69,7 @@ each payment counts once. We send Chapa no name, phone or email. Admins see paym
 
 **We run it with a test key, so no real money moves.** Telegram's rules say digital services inside Mini
 Apps are [sold for Telegram Stars](https://core.telegram.org/bots/payments-stars). A live key therefore does
-nothing until `CHAPA_LIVE=true`. Before that, sell Plus outside Telegram or add Stars.
+nothing until `CHAPA_LIVE=true`. Before that, sell Premium outside Telegram or add Stars.
 
 ## Telegram sign-in
 

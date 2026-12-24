@@ -213,7 +213,7 @@ def me(user: TelegramUser):
 def update_me(body: ProfileIn, user: TelegramUser):
     current = users.profile(user["id"]) or users.sign_in(user)
     if body.digest and current["plan"] != "plus":
-        raise HTTPException(403, "The daily digest is part of Plus")
+        raise HTTPException(403, "The daily digest is part of Premium")
     with session() as conn:
         conn.execute(
             """UPDATE users SET city=%(city)s, occupation=%(occupation)s, digest=%(digest)s,
@@ -244,9 +244,9 @@ def pay_for_plus(user: TelegramUser):
     if payments.mode() == "off":
         raise HTTPException(404, "Payment is not available")
     if reader["blocked"]:
-        raise HTTPException(403, "This account cannot buy Plus")
+        raise HTTPException(403, "This account cannot buy Premium")
     if reader["plan"] == "plus":
-        raise HTTPException(409, "You already have Plus")
+        raise HTTPException(409, "You already have Premium")
     try:
         return {"checkout_url": payments.checkout(user["id"])}
     except OverflowError as exc:

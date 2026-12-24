@@ -82,7 +82,7 @@ export function ProfileSheet(props: { config: Config | null; onClose: () => void
             <Icon name="telegram" size={12} />
             {t.fromTelegram}
           </span>
-          <span className="rounded-md bg-gold px-2 py-0.5 font-extrabold text-forest">{plus ? "Plus" : t.free}</span>
+          <span className="rounded-md bg-gold px-2 py-0.5 font-extrabold text-forest">{plus ? "Premium" : t.free}</span>
         </p>
       </div>
     </div>
@@ -100,7 +100,7 @@ export function ProfileSheet(props: { config: Config | null; onClose: () => void
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-[15px] font-extrabold">{t.subscription}</h3>
               <span className="rounded-full bg-gold px-3 py-0.5 text-xs font-extrabold text-forest">
-                {plus ? "Plus" : t.free}
+                {plus ? "Premium" : t.free}
               </span>
             </div>
             {plus ? (
@@ -108,7 +108,7 @@ export function ProfileSheet(props: { config: Config | null; onClose: () => void
             ) : (
               <>
                 <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-display text-[26px] leading-tight font-extrabold">Plus</span>
+                  <span className="font-display text-[26px] leading-tight font-extrabold">Premium</span>
                   {props.config.plus_price_birr > 0 && (
                     <span className="text-sm text-muted">{t.price(props.config.plus_price_birr)}</span>
                   )}

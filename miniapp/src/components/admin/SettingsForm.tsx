@@ -22,9 +22,9 @@ const ASK: Row[] = [
 ];
 const PLANS: Row[] = [
   { key: "ask_per_user_per_day", label: "Free: questions per day", min: 0, max: 500, help: "" },
-  { key: "plus_ask_per_day", label: "Plus: questions per day", min: 0, max: 1000,
-    help: "Plus readers can also get the daily digest." },
-  { key: "plus_price_birr", label: "Plus price per month (birr)", min: 0, max: 100000,
+  { key: "plus_ask_per_day", label: "Premium: questions per day", min: 0, max: 1000,
+    help: "Premium readers can also get the daily digest." },
+  { key: "plus_price_birr", label: "Premium price per month (birr)", min: 0, max: 100000,
     help: "What Chapa charges for 30 days. 0 hides the price and turns payment off. Without a Chapa key it is only shown." },
 ];
 const GROUPING: Row[] = [

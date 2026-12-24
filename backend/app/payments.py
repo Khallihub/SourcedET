@@ -1,9 +1,9 @@
-"""Paying for Plus with Chapa (its v2 API, docs.chapa.global), whose checkout
+"""Paying for Premium with Chapa (its v2 API, docs.chapa.global), whose checkout
 page offers Telebirr and other ways to pay.
 
 Chapa's webhook and the reader's browser only tell us "look at this payment again". Whether it was
 paid, and how much, always comes from Chapa's own verify address, asked with our key. So a made-up
-message can never give anyone Plus.
+message can never give anyone Premium.
 
 Off without CHAPA_SECRET_KEY or while the price is 0. A live key also needs CHAPA_LIVE=true:
 Telegram wants digital services inside Mini Apps to be sold for Telegram Stars, so taking real money
@@ -86,7 +86,7 @@ def checkout(user_id: int) -> str:
         "currency": "ETB",
         "merchant_reference": tx_ref,
         "return_url": f"{site}/paid",
-        "customization": {"title": "ZenaPulse Plus", "description": f"Plus for {DAYS} days"},
+        "customization": {"title": "Zena Plus", "description": f"Premium for {DAYS} days"},
     })  # no name, email or phone: Chapa asks the payer for what it needs
     data = body.get("data")
     url = data.get("checkout_url") if isinstance(data, dict) else None
@@ -105,7 +105,7 @@ def _fail(tx_ref: str) -> None:
 
 
 def confirm(tx_ref: str) -> None:
-    """Ask Chapa about one of our payments, and give Plus once if it was really paid."""
+    """Ask Chapa about one of our payments, and give Premium once if it was really paid."""
     with session() as conn:
         ours = conn.execute(
             "SELECT * FROM payments WHERE tx_ref=%s AND status<>'paid'", (tx_ref,)
@@ -134,7 +134,7 @@ def confirm(tx_ref: str) -> None:
         or amount is None
         or amount < ours["amount_birr"] * 100  # Chapa adds its fee to what the reader pays
     ):
-        log.error("Payment %s does not match what we asked for. Plus not given.", ours["tx_ref"])
+        log.error("Payment %s does not match what we asked for. Premium not given.", ours["tx_ref"])
         return
     with session() as conn:
         paid = conn.execute(

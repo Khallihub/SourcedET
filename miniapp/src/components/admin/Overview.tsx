@@ -58,7 +58,7 @@ export function Overview() {
         <Kpi label="AI cost today (estimate)" value={`$${data.ai_spent_today_usd.toFixed(2)}`}
           note={`of $${data.daily_ai_budget_usd.toFixed(2)} limit`} />
         <Kpi label="Readers signed in" value={String(data.users)}
-          note={`${data.plus_requests} waiting for Plus`} tone={data.plus_requests ? "warn" : undefined} />
+          note={`${data.plus_requests} waiting for Premium`} tone={data.plus_requests ? "warn" : undefined} />
         <Kpi label="Views to approve" value={String(data.views_waiting)}
           note={data.views_waiting ? "Read them under Stories" : "Nothing is waiting"}
           tone={data.views_waiting ? "warn" : undefined} />
