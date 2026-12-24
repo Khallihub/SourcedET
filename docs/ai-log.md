@@ -15,6 +15,7 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | Accepted forged Telegram sign-in data as "no user" instead of refusing it | Checking the running API against our requirements | Always a 401, with a test |
 | The admin panel said "AI: On" while every AI call was failing | Using the panel without Claude access | It now reports the failed call |
 | A browser test "passed" by finding an unrelated empty alert | The printed message was blank | Checked again against the real message |
+| A design mock-up gave 24 December as ታኅሣሥ 14 | Comparing it with the Ethiopian calendar | The app works the date out itself: ታኅሣሥ 15 |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
@@ -23,3 +24,7 @@ licence, Shega and Tikvah Ethiopia) at place 266 for multilingual-e5-small. Afte
 language's average vector it moved to place 12, and was the closest match for both articles.
 This rests on two confirmed pairs only. A larger hand-labelled set (`evals/export_pairs.py`) is still to do,
 and the similarity thresholds are provisional until then.
+
+**Prompts v4.** Summaries and answers now mark which report supports each sentence, and summaries
+say where outlets differ. The checker also looks for wrong marks and invented differences. Tested with
+stand-in AI replies only; not yet measured with the real model.

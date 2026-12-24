@@ -1,12 +1,14 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskSheet } from "@/components/AskSheet";
+import { Icon } from "@/components/Icon";
 import { StoryCard } from "@/components/StoryCard";
 import { TopicSheet } from "@/components/TopicSheet";
 import { getConfig, getFeed, type Story } from "@/lib/api";
-import { TOPICS, useLanguage } from "@/lib/i18n";
-import { telegram } from "@/lib/telegram";
+import { today, TOPICS, useLanguage } from "@/lib/i18n";
+import { startStory, telegram } from "@/lib/telegram";
 
 export default function Feed() {
   const { lang, setLang, topics: mine, t } = useLanguage();
@@ -15,6 +17,9 @@ export default function Feed() {
   const [canAsk, setCanAsk] = useState(true);
   const [sheet, setSheet] = useState<"ask" | "topics" | null>(null);
   const [stale, setStale] = useState<string[]>([]);
+  const [top, setTop] = useState<Story | null>(null);
+  const [date, setDate] = useState(""); // set in the browser: the server may be in another day
+  const router = useRouter();
   const [stories, setStories] = useState<Story[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
@@ -25,7 +30,10 @@ export default function Feed() {
     const current = new AbortController();
     request.current = current;
     setState("loading");
-    if (!from) setStories([]);
+    if (!from) {
+      setStories([]);
+      setTop(null);
+    }
     try {
       const page = await getFeed(wanted ? wanted.split(",") : [], from, current.signal);
       if (current.signal.aborted) return;
@@ -33,6 +41,7 @@ export default function Feed() {
         const known = new Set(old.map((s) => s.id));
         return [...old, ...page.stories.filter((s) => !known.has(s.id))];
       });
+      if (!from) setTop(page.top);
       setCursor(page.next_cursor);
       setStale(page.stale_publishers);
       setState("ready");
@@ -44,13 +53,16 @@ export default function Feed() {
   useEffect(() => {
     telegram()?.ready();
     telegram()?.expand();
+    const shared = startStory();
+    if (shared) router.push(`/story/${shared}`);
     getConfig()
       .then((config) => {
         setShown(config.topics.filter((key) => key in TOPICS));
         setCanAsk(config.ask_enabled);
       })
       .catch(() => {}); // the built-in list is fine
-  }, []);
+  }, [router]);
+  useEffect(() => setDate(today(lang)), [lang]);
 
   const wanted = topic === "all" ? "" : topic === "mine" ? mine.join(",") : topic;
   useEffect(() => {
@@ -59,20 +71,31 @@ export default function Feed() {
     return () => request.current?.abort();
   }, [wanted, load]);
 
+  const lead = top ?? stories[0];
+  const title = (s: Story) => (lang === "am" ? s.title_am : s.title_en) ?? s.headline;
+
   return (
     <main>
       <header className="top">
-        <div>
-          <h1>ዜና</h1>
-          <p>{t.tagline}</p>
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-night text-mint">
+            <Icon name="pulse" size={22} />
+          </span>
+          <div>
+            <h1>
+              ZenaPulse <span className="text-accent" lang="am">ዜና</span>
+            </h1>
+            <p>{date || "\u00a0"}</p>
+          </div>
         </div>
-        <button
-          className="lang"
-          lang={lang === "am" ? "en" : "am"}
-          onClick={() => setLang(lang === "am" ? "en" : "am")}
-        >
-          {lang === "am" ? "English" : "አማርኛ"}
-        </button>
+        <div className="lang" role="group" aria-label={t.pickLanguage}>
+          <button lang="en" aria-label="English" aria-pressed={lang === "en"} onClick={() => setLang("en")}>
+            EN
+          </button>
+          <button lang="am" aria-label="አማርኛ" aria-pressed={lang === "am"} onClick={() => setLang("am")}>
+            አማ
+          </button>
+        </div>
       </header>
 
       <nav className="topics" aria-label={t.all}>
@@ -95,17 +118,10 @@ export default function Feed() {
         ))}
       </nav>
 
-      {canAsk && (
-        <button
-          className="mb-2.5 min-h-12 w-full rounded-xl border border-line px-4 text-left text-accent"
-          onClick={() => setSheet("ask")}
-        >
-          {t.ask}
-        </button>
-      )}
       {stale.length > 0 && <p className="stale">{t.stale(stale.join(", "))}</p>}
 
-      {stories.map((s) => (
+      {lead && <StoryCard story={lead} lead={top ? t.top : t.latest} />}
+      {stories.filter((s) => s.id !== lead?.id).map((s) => (
         <StoryCard key={s.id} story={s} />
       ))}
 
@@ -136,7 +152,23 @@ export default function Feed() {
           {t.more}
         </button>
       )}
-      {sheet === "ask" && <AskSheet onClose={() => setSheet(null)} />}
+      {canAsk && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 flex justify-center bg-linear-to-b from-transparent to-page to-55% pt-8 pb-[calc(20px+env(safe-area-inset-bottom))]">
+          <button className="float pointer-events-auto" onClick={() => setSheet("ask")}>
+            <Icon name="ask" />
+            {t.ask}
+          </button>
+        </div>
+      )}
+      {sheet === "ask" && (
+        <AskSheet
+          suggestions={[...new Set([lead, ...stories])]
+            .filter((s) => s !== undefined)
+            .slice(0, 3)
+            .map((s) => ({ question: t.tellMore(title(s)), storyId: s.id }))}
+          onClose={() => setSheet(null)}
+        />
+      )}
       {sheet === "topics" && <TopicSheet shown={shown} onClose={() => setSheet(null)} />}
     </main>
   );

@@ -22,10 +22,16 @@ export type SourceItem = {
   lang: string;
   published_at: string;
   source: string;
+  via: string;
   stale: boolean;
 };
-export type StoryDetail = StoryBase & { items: SourceItem[] };
+export type StoryDetail = StoryBase & {
+  differs_en: string | null;
+  differs_am: string | null;
+  items: SourceItem[];
+};
 export type StoryPage = {
+  top: Story | null; // carried by most outlets in the last day
   stories: Story[];
   next_cursor: string | null;
   stale_publishers: string[];
@@ -91,10 +97,10 @@ export const signIn = () =>
   request<{ preferences: Preferences }>("/auth/telegram", { method: "POST", headers: signed() });
 export const savePreferences = (body: Preferences) =>
   request<Preferences>("/preferences", { method: "PUT", body, headers: signed() });
-export const askNews = (question: string, signal?: AbortSignal) =>
+export const askNews = (question: string, storyId?: number, signal?: AbortSignal) =>
   request<Answer>("/ask", {
     method: "POST",
-    body: { question },
+    body: { question, story_id: storyId ?? null },
     headers: signed(),
     signal,
     timeout: 60_000,

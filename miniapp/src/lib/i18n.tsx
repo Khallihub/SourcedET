@@ -8,10 +8,26 @@ export type Lang = "am" | "en";
 
 const TEXT = {
   en: {
-    tagline: "Each story once, with every outlet behind it",
     all: "All",
     mine: "My topics",
     choose: "Choose my topics",
+    pickLanguage: "Language",
+    top: "Top story",
+    latest: "Latest",
+    outletCount: "outlets",
+    languages: "languages",
+    span: "between first and last report",
+    differs: "Where outlets differ",
+    share: "Share this story",
+    copied: "Link copied",
+    via: { telegram: "Telegram", rss: "RSS", webpage: "Website" } as Record<string, string>,
+    readOn: (name: string) => `Read on ${name}`,
+    askStory: "Ask about this story",
+    aboutStory: "Answers come only from the reports on this story.",
+    tellMore: (title: string) => `Tell me more: ${title}`,
+    storyQuestions: ["What happened?", "Who does this affect?"],
+    differQuestion: "Where do the outlets differ?",
+    declinedTitle: "Not found in our reports",
     done: "Done",
     outlets: (n: number) => `1 story, ${n} sources`,
     stale: (names: string) => `Not updating right now: ${names}`,
@@ -38,13 +54,28 @@ const TEXT = {
     missing: "This story is no longer available.",
     retry: "Try again",
     back: "Back to all stories",
-    read: "Read the original",
   },
   am: {
-    tagline: "እያንዳንዱ ዜና አንድ ጊዜ፣ ከሁሉም ምንጮቹ ጋር",
     all: "ሁሉም",
     mine: "የእኔ ርዕሶች",
     choose: "ርዕሶቼን ምረጥ",
+    pickLanguage: "ቋንቋ",
+    top: "ዋና ዜና",
+    latest: "የቅርብ ጊዜ",
+    outletCount: "ምንጮች",
+    languages: "ቋንቋዎች",
+    span: "ከመጀመሪያው እስከ መጨረሻው ዘገባ",
+    differs: "ምንጮቹ የሚለያዩበት",
+    share: "ይህን ዜና አጋራ",
+    copied: "ሊንኩ ተቀድቷል",
+    via: { telegram: "ቴሌግራም", rss: "RSS", webpage: "ድረ ገጽ" } as Record<string, string>,
+    readOn: (name: string) => `በ${name} ላይ ያንብቡ`,
+    askStory: "ስለዚህ ዜና ይጠይቁ",
+    aboutStory: "መልሶች የሚሰጡት በዚህ ዜና ላይ ካሉ ዘገባዎች ብቻ ነው።",
+    tellMore: (title: string) => `ስለዚህ ተጨማሪ ንገሩኝ፦ ${title}`,
+    storyQuestions: ["ምን ተፈጠረ?", "ማንን ይመለከታል?"],
+    differQuestion: "ምንጮቹ የሚለያዩት የት ላይ ነው?",
+    declinedTitle: "በዘገባዎቻችን ውስጥ አልተገኘም",
     done: "ጨርስ",
     outlets: (n: number) => `1 ዜና፣ ${n} ምንጮች`,
     stale: (names: string) => `አሁን እየታደሱ ያልሆኑ ምንጮች፦ ${names}`,
@@ -71,7 +102,6 @@ const TEXT = {
     missing: "ይህ ዜና አሁን አይገኝም።",
     retry: "እንደገና ይሞክሩ",
     back: "ወደ ሁሉም ዜናዎች",
-    read: "ዋናውን ያንብቡ",
   },
 } as const;
 
@@ -86,6 +116,18 @@ export const TOPICS: Record<string, Record<Lang, string>> = {
   policy_government: { en: "Government", am: "መንግሥት" },
   society: { en: "Society", am: "ማኅበረሰብ" },
   other: { en: "Other", am: "ሌላ" },
+};
+
+export const TOPIC_COLORS: Record<string, string> = {
+  banking_finance: "#0b7a5e",
+  economy_markets: "#0e7490",
+  telecom_tech: "#2563eb",
+  energy_infrastructure: "#b45309",
+  agriculture: "#4d7c0f",
+  trade_industry: "#be185d",
+  policy_government: "#7c3aed",
+  society: "#b91c1c",
+  other: "#64748b",
 };
 
 type Value = {
@@ -121,6 +163,16 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         if (!changed.current) keep(preferences); // a tap made meanwhile wins
       })
       .catch(() => {}); // the phone's own copy still works
+  }, []);
+  useEffect(() => {
+    const app = telegram();
+    if (!app) return;
+    const paint = () => {
+      document.documentElement.dataset.theme = app.colorScheme;
+    };
+    paint();
+    app.onEvent("themeChanged", paint);
+    return () => app.offEvent("themeChanged", paint);
   }, []);
   useEffect(() => {
     document.documentElement.lang = prefs.language;
@@ -159,4 +211,25 @@ export function timeAgo(iso: string, lang: Lang): string {
   if (minutes < 60) return format.format(-minutes, "minute");
   if (minutes < 48 * 60) return format.format(-Math.round(minutes / 60), "hour");
   return format.format(-Math.round(minutes / 1440), "day");
+}
+
+/** Today in Addis Ababa, in the Ethiopian calendar for Amharic. */
+export const today = (lang: Lang) =>
+  new Intl.DateTimeFormat(lang === "am" ? "am-ET-u-ca-ethiopic" : "en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "Africa/Addis_Ababa",
+  }).format(new Date());
+
+/** How long a story has been covered, for example "3 hr". */
+export function timeSpan(times: string[], lang: Lang): string {
+  const at = times.map((t) => Date.parse(t));
+  const minutes = Math.round((Math.max(...at) - Math.min(...at)) / 60_000);
+  const [value, unit] =
+    minutes < 60 ? [minutes, "minute"]
+    : minutes < 48 * 60 ? [Math.round(minutes / 60), "hour"]
+    : [Math.round(minutes / 1440), "day"];
+  const options = { style: "unit", unit, unitDisplay: "short" } as Intl.NumberFormatOptions;
+  return new Intl.NumberFormat(lang, options).format(value as number);
 }
