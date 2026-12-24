@@ -16,3 +16,10 @@ sources:
   - {id: rss-capital, publisher: Capital, name: Capital, type: rss, url: "https://www.capitalethiopia.com/feed/", lang: en}
   - {id: tg-shega, publisher: Shega, name: Shega, type: telegram, url: shegahq, lang: en}  # confirm with a Shega mentor
   - {id: tg-nbe, publisher: National Bank of Ethiopia, name: National Bank of Ethiopia, type: telegram, url: NBEthiopia, lang: en}
+  # Added Thu 24 Dec 2026 after reading their recent posts: they cover the same events as the ones above.
+  - {id: tg-addis-maleda, publisher: Addis Maleda, name: Addis Maleda, type: telegram, url: addismaleda, lang: am}
+  - {id: tg-ahadu, publisher: Ahadu Radio, name: Ahadu Radio, type: telegram, url: ahaduradio, lang: am}
+  - {id: tg-insider, publisher: Ethiopia Insider, name: Ethiopia Insider, type: telegram, url: EthiopiaInsiderNews, lang: am}
+  - {id: rss-birr-metrics, publisher: Birr Metrics, name: Birr Metrics, type: rss, url: "https://birrmetrics.com/feed/", lang: en}
+  - {id: rss-bbc-amharic, publisher: BBC Amharic, name: BBC Amharic, type: rss, url: "https://feeds.bbci.co.uk/amharic/rss.xml", lang: am}
+  - {id: rss-reporter-am, publisher: The Reporter, name: The Reporter (Amharic), type: rss, url: "https://www.ethiopianreporter.com/feed/", lang: am}
