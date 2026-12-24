@@ -25,6 +25,7 @@ What we used AI for, what it got wrong, and how we caught it. Add entries as the
 | Called an outlet that criticised a reform "the opposition", and let one side speak three times | First real run of "Different views" on the constitutional amendment | Plain code marks outlets as commentary and keeps one view per group and position |
 | Searching by closeness alone brought back reports that sounded like the state version | Reading the ranked results by hand | Every outlet gets its turn, and state media at most two places |
 | Our code treated "the AI cannot be asked" as "not the same story" for good, after waiting 80 seconds each time | The free daily AI limit ran out on the live server | Such reports appear alone and are judged again later (`pipeline/cluster.py`) |
+| Gave events two sides: under "seven people die of hunger in Tigray" a party asking for urgent help stood as "in favour". 9 of the 10 stories where Gemini wrote "Different views" were misleading, and the AI checker had passed them | Reading every live view by hand | Taken down. The AI must now name the decision in dispute, the checker reads each stance without seeing the first answer, and someone must be for it and someone against it (prompts v8) |
 | Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
 
 **Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
@@ -53,3 +54,6 @@ amendment), and saved them on the live app through the same citation and languag
 check was not run on these: the writer checked its own work, so they say nothing about Gemini's quality.
 It also undid two wrong groups: a company's airport bid with an ambassadors' visit, and a feature
 on Afar with the Prime Minister's remarks.
+
+**Prompts v8.** Different views need a named decision and two readings that agree. Covered by tests with
+stand-in AI replies; not yet measured with the real model.

@@ -26,10 +26,18 @@ def view(stance, item_id=1, group="government", **extra):
 
 @pytest.fixture
 def ai(monkeypatch, db):
-    def set_up(found, wrong=()):
-        replies = {"views": {"views": found},
-                   "views_check": {"wrong": [{"number": n, "reason": "not said"} for n in wrong]}}
-        monkeypatch.setattr(views, "call_json", lambda purpose, *_a, **_k: replies[purpose])
+    def set_up(found, wrong=(), decision="the amendment", read=None):
+        """read: the stances the checker sees, when they differ from the draft."""
+        checked = [{"number": n, "stance": stance, "problem": "not said" if n in wrong else ""}
+                   for n, stance in enumerate(read or [v["stance"] for v in found], 1)]
+        replies = {"views": {"decision": decision, "views": found},
+                   "views_check": {"checked": checked}}
+
+        def call(purpose, _system, text, _schema):
+            assert purpose == "views" or "supports" not in text  # the checker is not led
+            return replies[purpose]
+
+        monkeypatch.setattr(views, "call_json", call)
         return views.extract(STORY, [report(), report("Fortune")])
 
     return set_up
@@ -48,11 +56,26 @@ BOTH = [view("supports"), view("opposes", 2, "opposition")]
         ([BOTH[0], view("opposes", 2, view_am="It is bad.")], [], []),  # not in Amharic
         ([BOTH[0], view("opposes", 2, holder_en=" ")], [], []),  # nobody said it
         ([*BOTH, view("supports", 2)], [], ["supports", "opposes"]),  # no side counts double
+        ([BOTH[0], view("mixed", 2, "residents")], [], []),  # nobody is against it
         ([], [], []),
     ],
 )
 def test_only_checked_views_of_more_than_one_side_are_shown(ai, found, wrong, shown):
     assert [v["stance"] for v in ai(found, wrong)] == shown
+
+
+def test_an_event_has_no_sides(ai):
+    """Live mistake: "seven people die of hunger" showed the TPLF, asking for help, as in favour."""
+    assert ai(BOTH, decision="") == []
+    assert ai(BOTH, read=["none", "opposes"]) == []
+
+
+def test_a_view_is_dropped_when_the_checker_reads_another_stance_or_skips_it(ai):
+    three = [*BOTH, view("opposes", 2, "experts")]
+    assert len(ai(three)) == 3
+    assert [v["group"] for v in ai(three, read=["supports", "opposes", "mixed"])] == [
+        "government", "opposition"]
+    assert len(ai(three, read=["supports", "opposes"])) == 2
 
 
 @pytest.mark.parametrize("name", ["Fortune", "Fortune editorial"])

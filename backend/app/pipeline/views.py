@@ -1,8 +1,9 @@
 """Different views on a disputed story: who supports it, who opposes it, and where they said so.
 
 the story's search words -> our own reports + the search of trusted outlets (voices.yaml)
--> the closest ones -> AI lists views that are stated there, each with its holder and report
--> plain checks + a second AI check -> shown only if real, different positions remain.
+-> the closest ones -> AI names the decision in dispute and lists the views stated on it
+-> plain checks + a second AI reads each stance for itself -> shown only if both agree and
+someone is for the decision and someone against it. Events, such as a drought, have no sides.
 
 Article text is read for this step only. We keep one sentence per view and the link.
 """
@@ -197,8 +198,8 @@ def extract(story: dict, reports: list[Report]) -> list[dict]:
     block = _render(reports)
     about = f"<story>{prompts.escape(story['title_en'] + chr(10) + story['summary_en'])}</story>"
     draft = call_json("views", prompts.VIEWS_SYSTEM, f"{about}\n\n{block}", prompts.VIEWS_SCHEMA)
-    if draft is None:
-        return []
+    if draft is None or not draft["decision"].strip():
+        return []  # an event has no sides, only a decision has
     good = []
     for v in draft["views"]:
         problem = None
@@ -221,23 +222,32 @@ def extract(story: dict, reports: list[Report]) -> list[dict]:
             good.append(v)
     if not _disagree(good):
         return []
+    # The checker is not told the stance: shown a wrong label, it tends to agree with it.
     listed = "\n".join(
-        f'<view number="{n}" item_id="{v["item_id"]}" stance="{v["stance"]}" group="{v["group"]}">'
+        f'<view number="{n}" item_id="{v["item_id"]}" group="{v["group"]}">'
         f"{prompts.escape(v['holder_en'])}: {prompts.escape(v['view_en'])}\n"
         f"{prompts.escape(v['holder_am'])}: {prompts.escape(v['view_am'])}</view>"
         for n, v in enumerate(good, 1)
     )
-    check = call_json("views_check", prompts.VIEWS_CHECK_SYSTEM, f"{about}\n\n{block}\n\n{listed}",
-                      prompts.VIEWS_CHECK_SCHEMA)
+    decision = f"<decision>{prompts.escape(draft['decision'])}</decision>"
+    check = call_json("views_check", prompts.VIEWS_CHECK_SYSTEM,
+                      f"{about}\n{decision}\n\n{block}\n\n{listed}", prompts.VIEWS_CHECK_SCHEMA)
     if check is None:
         return []
-    wrong = {w["number"]: w["reason"] for w in check["wrong"]}
-    for n, reason in wrong.items():
-        if 1 <= n <= len(good):
-            issue = {"unsupported_claims": [reason], "draft": good[n - 1]}
+    verdicts = {c["number"]: c for c in check["checked"]}
+    kept = []
+    for n, v in enumerate(good, 1):
+        found = verdicts.get(n, {"stance": "none", "problem": "not checked"})
+        problem = found["problem"].strip()
+        if not problem and found["stance"] != v["stance"]:
+            problem = f"stance is {v['stance']}, the checker reads {found['stance']}"
+        if problem:
+            issue = {"unsupported_claims": [problem], "decision": draft["decision"], "draft": v}
             audit("views", story["id"], issue, "view left out")
-    good = _balance([v for n, v in enumerate(good, 1) if n not in wrong])
-    return good if _disagree(good) else []
+        else:
+            kept.append(v)
+    kept = _balance(kept)
+    return kept if _disagree(kept) else []
 
 
 def _balance(views: list[dict]) -> list[dict]:
@@ -249,8 +259,8 @@ def _balance(views: list[dict]) -> list[dict]:
 
 
 def _disagree(views: list[dict]) -> bool:
-    """One side alone would mislead more than showing nothing."""
-    return len({v["stance"] for v in views}) > 1
+    """Someone for and someone against. One side alone would mislead more than showing nothing."""
+    return {"supports", "opposes"} <= {v["stance"] for v in views}
 
 
 def find_views(story: dict, client: httpx.Client) -> tuple[list[dict], list[Report]]:
