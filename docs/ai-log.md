@@ -1,0 +1,22 @@
+# AI-use log
+
+What we used AI for, what it got wrong, and how we caught it. Add entries as they happen.
+
+## Thu 24 Dec 2026
+
+**Used for:** Claude Code wrote the first versions of the ingest, grouping, API, tests and Mini App.
+
+| Mistake the AI made | How it was caught | Fix |
+|---|---|---|
+| Listed news channel names that did not exist or had been silent for years | A script that fetches every source before we rely on it | Kept only the 11 feeds that answered with recent posts |
+| Used post labels as headlines ("#Daily_Brief", "News:") and cut others at "AUCTION NO." | Reading all 168 stored headlines, not only the test output | New headline rules, with real post shapes as test cases |
+| Would have shown a missing-person notice about a private individual | The same reading of real items | Such posts, and posts with phone numbers, are never stored |
+| Read RSS dates in the server's time zone, three hours wrong in Addis Ababa | Code review | Fixed, with a test that runs in that time zone |
+| Judged embedding models on 12 easy headline pairs, where both scored 24/24 | Trying the same models on real items | See below |
+
+**Embedding choice, measured on 5,858 real cross-publisher pairs.** Two reports in the same language
+looked alike only because of the language, which buried the real Amharic-English match (Pragma Capital's
+licence, Shega and Tikvah Ethiopia) at place 266 for multilingual-e5-small. After subtracting each
+language's average vector it moved to place 12, and was the closest match for both articles.
+This rests on two confirmed pairs only. A larger hand-labelled set (`evals/export_pairs.py`) is still to do,
+and the similarity thresholds are provisional until then.
