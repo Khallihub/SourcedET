@@ -55,5 +55,9 @@ check was not run on these: the writer checked its own work, so they say nothing
 It also undid two wrong groups: a company's airport bid with an ambassadors' visit, and a feature
 on Afar with the Prime Minister's remarks.
 
-**Prompts v8.** Different views need a named decision and two readings that agree. Covered by tests with
-stand-in AI replies; not yet measured with the real model.
+**Prompts v8.** Different views need a named decision and two readings that agree. We ran the new rule on the
+same 11 stories with the real backup model (`gemini-3.5-flash-lite`), without publishing: 8 of the 9
+misleading sections stayed hidden, 1 still got through (a troop build-up taken for a "decision"), and
+the 2 good ones were lost. A better prompt was not enough, so now the AI only drafts: **an admin reads
+every views section and approves it** before readers see it, and a new search never touches an
+approved one. Only this section waits for a person. News, groups and summaries do not.
