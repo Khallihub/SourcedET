@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { call, problem, type Source, type SourceInput, useAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/i18n";
-import { Field, field, primary, Problem, quiet } from "./ui";
+import { OutletMark } from "../OutletMark";
+import { Badge, card, Field, field, Head, primary, Problem, quiet, Switch, type Tone } from "./ui";
 
 type Preview = { count: number; items: { title: string; url: string; published_at: string }[] };
 
@@ -21,6 +22,12 @@ const ADDRESS: Record<string, string> = {
   rss: "The feed address, such as https://addisfortune.news/feed/",
   telegram: "A public channel name or link, such as t.me/addisstandardeng",
   webpage: "The page that lists the newest headlines",
+};
+
+const ABOUT: Record<string, string> = {
+  rss: "Fastest and most reliable",
+  telegram: "Public channels, no login",
+  webpage: "For sites without a feed",
 };
 
 const toInput = (s: Source): SourceInput => ({
@@ -67,7 +74,7 @@ function Editor(props: {
 
   return (
     <form
-      className="space-y-4 rounded-xl bg-surface p-4"
+      className={`space-y-4 ${card}`}
       onSubmit={(e) => {
         e.preventDefault();
         void run("save");
@@ -76,6 +83,19 @@ function Editor(props: {
       <h2 className="text-lg font-bold">
         {props.source ? `Edit ${props.source.name}` : "Add a source"}
       </h2>
+      <p className="-mt-3 text-[13px] text-muted">
+        Public pages only. We keep the headline, a short excerpt, the link and a link to the picture.
+      </p>
+      <fieldset className="grid gap-2.5 sm:grid-cols-3">
+        <legend className="mb-1.5 text-[13px] font-semibold">Type</legend>
+        {Object.entries(props.types).map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={form.type === key} onClick={() => set({ type: key })}
+            className="rounded-[14px] border-2 border-line px-3.5 py-3 text-left aria-pressed:border-accent aria-pressed:bg-soft">
+            <span className="block text-sm font-bold">{label}</span>
+            <span className="block text-[13px] text-muted">{ABOUT[key]}</span>
+          </button>
+        ))}
+      </fieldset>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Name">
           <input className={field} required minLength={2} maxLength={60} value={form.name}
@@ -85,15 +105,6 @@ function Editor(props: {
           <input className={field} maxLength={60} value={form.publisher}
             onChange={(e) => set({ publisher: e.target.value })} />
         </Field>
-        <Field label="Type">
-          <select className={field} value={form.type} onChange={(e) => set({ type: e.target.value })}>
-            {Object.entries(props.types).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
         <Field label="Main language">
           <select className={field} value={form.lang}
             onChange={(e) => set({ lang: e.target.value as SourceInput["lang"] })}>
@@ -101,6 +112,10 @@ function Editor(props: {
             <option value="am">Amharic</option>
             <option value="mixed">Both</option>
           </select>
+        </Field>
+        <Field label="Check for news every (minutes)">
+          <input className={field} type="number" min={5} max={1440} required value={form.fetch_minutes}
+            onChange={(e) => set({ fetch_minutes: e.target.valueAsNumber || 0 })} />
         </Field>
       </div>
       <Field label="Address" help={ADDRESS[form.type]}>
@@ -114,15 +129,10 @@ function Editor(props: {
             onChange={(e) => set({ link_selector: e.target.value })} />
         </Field>
       )}
-      <Field label="Check for news every (minutes)">
-        <input className={field} type="number" min={5} max={1440} required value={form.fetch_minutes}
-          onChange={(e) => set({ fetch_minutes: e.target.valueAsNumber || 0 })} />
-      </Field>
-
       <Problem text={error} />
       {preview && (
-        <div aria-live="polite">
-          <p className="font-semibold">
+        <div aria-live="polite" className="rounded-xl bg-soft p-3.5 text-sm">
+          <p className="font-bold">
             {preview.count} reports would come in{preview.count > 0 && ". The newest:"}
           </p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
@@ -150,13 +160,15 @@ function Editor(props: {
   );
 }
 
-function state(s: Source): string {
-  if (!s.enabled) return "Paused";
-  if (s.status === "error") return `Failing: ${s.last_error}`;
-  if (s.status === "unknown") return "Not read yet";
-  if (s.quiet) return `Works, but its newest report is from ${timeAgo(s.newest_item_at ?? "", "en")}`;
-  return `Works, read ${timeAgo(s.last_ok_at ?? "", "en")}`;
+function state(s: Source): [Tone, string, string] {
+  if (!s.enabled) return ["off", "Paused", ""];
+  if (s.status === "error") return ["bad", "Failing", s.last_error ?? ""];
+  if (s.status === "unknown") return ["off", "Not read yet", ""];
+  if (s.quiet) return ["warn", "Quiet", `Newest report: ${timeAgo(s.newest_item_at ?? "", "en")}`];
+  return ["good", "Works", ""];
 }
+
+const LANG = { am: "AM", en: "EN", mixed: "Both" };
 
 export function Sources() {
   const { data, error, reload, setError } = useAdmin<{
@@ -179,53 +191,80 @@ export function Sources() {
     void reload();
   };
   const remove = (s: Source) => {
-    const text = `Remove ${s.name} and its ${s.item_count} reports? To keep them, pause it instead.`;
+    const text = `Remove ${s.name} and its ${s.item_count} reports? To keep them, switch it off instead.`;
     if (confirm(text)) void act(() => call(`/sources/${s.id}`, "DELETE"));
   };
+  const edited = data.sources.find((s) => s.id === editing) ?? null;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
+      <Head title="Sources" note="Each source is a plug-in. Add, test, pause or remove one while the app runs.">
+        <button className={primary} onClick={() => setEditing("new")}>Add source</button>
+      </Head>
       <Problem text={error} />
-      {editing === "new" ? (
-        <Editor source={null} types={data.types} onDone={done} onCancel={() => setEditing(null)} />
-      ) : (
-        <button className={primary} onClick={() => setEditing("new")}>
-          Add a source
-        </button>
+      {editing && (
+        <Editor key={editing} source={edited} types={data.types} onDone={done}
+          onCancel={() => setEditing(null)} />
       )}
-      {data.sources.map((s) =>
-        editing === s.id ? (
-          <Editor key={s.id} source={s} types={data.types} onDone={done}
-            onCancel={() => setEditing(null)} />
-        ) : (
-          <div key={s.id} className="rounded-xl bg-surface p-4">
-            <p className="text-lg font-bold">{s.name}</p>
-            <p className="text-sm text-muted">
-              {data.types[s.type]}, {s.url}
-            </p>
-            <p className={s.enabled && s.status === "error" ? "text-red-600 dark:text-red-400" : ""}>
-              {state(s)}
-            </p>
-            <p className="text-sm text-muted">
-              {s.item_count} reports, checked every {s.fetch_minutes} minutes
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button className={quiet} onClick={() => setEditing(s.id)}>
-                Edit
-              </button>
-              <button className={quiet}
-                onClick={() =>
-                  act(() => call(`/sources/${s.id}`, "PUT", { ...toInput(s), enabled: !s.enabled }))
-                }>
-                {s.enabled ? "Pause" : "Resume"}
-              </button>
-              <button className={quiet} onClick={() => remove(s)}>
-                Remove
-              </button>
-            </div>
-          </div>
-        ),
-      )}
+      <div className="overflow-x-auto rounded-[18px] bg-surface">
+        <table className="w-full min-w-[1000px] text-left text-sm [overflow-wrap:normal]">
+          <thead className="text-[13px] text-muted">
+            <tr className="*:px-3 *:py-3 *:font-semibold *:whitespace-nowrap *:first:pl-5">
+              <th>Source</th><th>Type</th><th>Lang</th><th>Every</th><th>Status</th>
+              <th>Last read</th><th className="text-right">24 h</th><th>On</th><th />
+            </tr>
+          </thead>
+          <tbody>
+            {data.sources.map((s) => {
+              const [tone, label, note] = state(s);
+              return (
+                <tr key={s.id} className="border-t border-line *:px-3 *:py-2 *:first:pl-5 *:last:pr-5">
+                  <td>
+                    <div className="flex items-center gap-2.5">
+                      <OutletMark name={s.publisher} />
+                      <div className="min-w-0">
+                        <p className="font-bold">{s.name}</p>
+                        <p className="max-w-56 truncate text-[13px] text-muted" title={s.url}>
+                          {s.type === "telegram" ? `t.me/${s.url}` : s.url.replace(/^https?:\/\/(www\.)?/, "")}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap">{data.types[s.type]}</td>
+                  <td className="font-semibold">{LANG[s.lang]}</td>
+                  <td className="whitespace-nowrap">{s.fetch_minutes} min</td>
+                  <td>
+                    <Badge tone={tone}>{label}</Badge>
+                    {note && <p className="mt-1 line-clamp-2 max-w-52 text-xs text-muted" title={note}>{note}</p>}
+                  </td>
+                  <td className="whitespace-nowrap">{s.last_ok_at ? timeAgo(s.last_ok_at, "en") : "Never"}</td>
+                  <td className="text-right font-bold">{s.items_24h}</td>
+                  <td>
+                    <Switch on={s.enabled} label={`Read ${s.name}`}
+                      onChange={(enabled) =>
+                        act(() => call(`/sources/${s.id}`, "PUT", { ...toInput(s), enabled }))
+                      } />
+                  </td>
+                  <td>
+                    <div className="flex justify-end gap-2">
+                      <button className={quiet} aria-label={`Edit or test ${s.name}`}
+                        onClick={() => {
+                          setEditing(s.id);
+                          window.scrollTo({ top: 0 });
+                        }}>
+                        Edit
+                      </button>
+                      <button className={quiet} aria-label={`Remove ${s.name}`} onClick={() => remove(s)}>
+                        Remove
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

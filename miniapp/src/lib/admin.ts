@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, request } from "./api";
+import { ApiError, type Profile, request } from "./api";
 
 const KEY = "zena-admin"; // sessionStorage: forgotten when the tab closes
 
@@ -50,6 +50,7 @@ export type Source = {
   last_ok_at: string | null;
   last_error: string | null;
   item_count: number;
+  items_24h: number;
   newest_item_at: string | null;
   quiet: boolean;
 };
@@ -65,6 +66,9 @@ export type Settings = {
   ask_enabled: boolean;
   ask_min_similarity: number;
   ask_per_user_per_day: number;
+  plus_ask_per_day: number;
+  plus_price_birr: number;
+  show_images: boolean;
   sim_ask_llm: number;
   sim_auto_merge: number;
   cluster_window_hours: number;
@@ -85,7 +89,22 @@ export type AdminStory = {
   items: { id: number; title: string; url: string; publisher: string; similarity: number | null }[];
 };
 
+export type AdminUser = Profile & {
+  plus_requested_at: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  questions_24h: number;
+};
+
 export type Overview = {
+  items_24h: number;
+  stories_24h: number;
+  fallbacks: number;
+  sources_on: number;
+  sources_ok: number;
+  users: number;
+  plus_requests: number;
+  daily_ai_budget_usd: number;
   items: number;
   stories: number;
   summarised: number;

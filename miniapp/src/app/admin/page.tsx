@@ -1,18 +1,35 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Overview } from "@/components/admin/Overview";
+import { AuditLog, Overview } from "@/components/admin/Overview";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { Sources } from "@/components/admin/Sources";
 import { Stories } from "@/components/admin/Stories";
-import { Field, field, primary, Problem, quiet } from "@/components/admin/ui";
+import { Field, field, primary, Problem } from "@/components/admin/ui";
+import { Users } from "@/components/admin/Users";
+import { Icon } from "@/components/Icon";
 import { call, forgetSecret, problem, readSecret, saveSecret } from "@/lib/admin";
 
-const TABS = { Overview, Sources, Stories, Settings: SettingsForm };
+const TABS = { Overview, Sources, Stories, Users, Settings: SettingsForm, "Audit log": AuditLog };
+type TabName = keyof typeof TABS;
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="flex size-9 flex-none items-center justify-center rounded-[10px] bg-white/10 text-mint">
+        <Icon name="pulse" />
+      </span>
+      <div className="leading-tight">
+        <p className="font-extrabold text-white">ZenaPulse</p>
+        <p className="text-xs text-[#a9bac3]">Admin console</p>
+      </div>
+    </div>
+  );
+}
 
 export default function Admin() {
   const [state, setState] = useState<"checking" | "out" | "in">("checking");
-  const [tab, setTab] = useState<keyof typeof TABS>("Overview");
+  const [tab, setTab] = useState<TabName>("Overview");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -32,49 +49,65 @@ export default function Admin() {
     else setState("out");
   }, []);
 
-  const Tab = TABS[tab];
-  return (
-    <main lang="en">
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold">ZenaPulse admin</h1>
-        {state === "in" && (
-          <button className={quiet}
-            onClick={() => {
-              forgetSecret();
-              setSecret("");
-              setState("out");
+  if (state !== "in")
+    return (
+      <div lang="en" className="flex min-h-dvh items-center justify-center p-4">
+        {state === "out" && (
+          <form className="w-full max-w-sm overflow-hidden rounded-[22px] bg-surface"
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveSecret(secret);
+              void enter();
             }}>
-            Sign out
-          </button>
+            <div className="bg-night p-5"><Brand /></div>
+            <div className="space-y-4 p-5">
+              <Field label="Admin secret" help="The ADMIN_SECRET value from the server.">
+                <input className={field} type="password" autoComplete="current-password" required
+                  value={secret} onChange={(e) => setSecret(e.target.value)} />
+              </Field>
+              <Problem text={error} />
+              <button className={`${primary} w-full`}>Sign in</button>
+            </div>
+          </form>
         )}
       </div>
-      {state === "out" && (
-        <form className="space-y-4 rounded-xl bg-surface p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveSecret(secret);
-            void enter();
-          }}>
-          <Field label="Admin secret" help="The ADMIN_SECRET value from the server.">
-            <input className={field} type="password" autoComplete="current-password" required
-              value={secret} onChange={(e) => setSecret(e.target.value)} />
-          </Field>
-          <Problem text={error} />
-          <button className={primary}>Sign in</button>
-        </form>
-      )}
-      {state === "in" && (
-        <>
-          <nav className="topics" aria-label="Admin sections">
-            {(Object.keys(TABS) as (keyof typeof TABS)[]).map((name) => (
-              <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
-                {name}
-              </button>
-            ))}
-          </nav>
-          <Tab />
-        </>
-      )}
-    </main>
+    );
+
+  const Tab = TABS[tab];
+  return (
+    <div lang="en" className="min-h-dvh lg:flex">
+      <aside className="flex flex-col gap-1 bg-night px-3.5 py-4 text-[#cfdae0] lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:flex-none lg:py-5">
+        <div className="flex items-center justify-between px-2 pb-3 lg:pb-5">
+          <Brand />
+          <SignOut className="lg:hidden" onDone={() => { setSecret(""); setState("out"); }} />
+        </div>
+        <nav aria-label="Admin sections"
+          className="-mx-3.5 flex gap-1 overflow-x-auto px-3.5 [scrollbar-width:none] lg:mx-0 lg:flex-col lg:px-0">
+          {(Object.keys(TABS) as TabName[]).map((name) => (
+            <button key={name} aria-current={tab === name ? "page" : undefined} onClick={() => setTab(name)}
+              className="flex min-h-11 flex-none items-center gap-2.5 rounded-[10px] px-3 text-left text-sm font-semibold aria-[current=page]:bg-white/10 aria-[current=page]:text-white">
+              <span className={`size-1.5 rounded-full ${tab === name ? "bg-mint" : "bg-white/25"}`} />
+              {name}
+            </button>
+          ))}
+        </nav>
+        <SignOut className="mt-auto hidden self-start lg:block" onDone={() => { setSecret(""); setState("out"); }} />
+      </aside>
+      <div role="main" className="min-w-0 flex-1 px-4 py-6 lg:px-8 lg:py-7">
+        <div className="mx-auto max-w-[1180px]"><Tab /></div>
+      </div>
+    </div>
+  );
+}
+
+function SignOut({ className, onDone }: { className: string; onDone: () => void }) {
+  return (
+    <button className={`min-h-11 px-3 text-sm font-semibold ${className}`}
+      onClick={() => {
+        forgetSecret();
+        onDone();
+      }}>
+      Sign out
+    </button>
   );
 }

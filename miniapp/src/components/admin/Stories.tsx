@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { type AdminStory, call, problem, useAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/i18n";
-import { field, Problem, quiet } from "./ui";
+import { Badge, card, field, Head, Problem, quiet } from "./ui";
 
 export function Stories() {
   const [search, setSearch] = useState("");
@@ -21,8 +21,9 @@ export function Stories() {
     }
   };
   return (
-    <div className="space-y-3">
-      <form className="flex gap-2"
+    <div className="space-y-4">
+      <Head title="Stories" note="Fix a wrong group, or hide a story from readers." />
+      <form className="flex gap-2.5"
         onSubmit={(e) => {
           e.preventDefault();
           setQuery(search);
@@ -43,13 +44,14 @@ export function Stories() {
       {data?.map((s) => {
         const visible = s.is_news && !s.hidden;
         return (
-          <div key={s.id} className="rounded-xl bg-surface p-4">
-            <p className="font-bold">{s.headline}</p>
-            <p className="text-sm text-muted">
+          <div key={s.id} className={card}>
+            <p className="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+              <Badge tone={visible ? "good" : "off"}>
+                {visible ? "Shown" : s.hidden ? "Hidden by an admin" : "Hidden: the AI says it is not news"}
+              </Badge>
               {timeAgo(s.updated_at, "en")}
-              {s.hidden && ", hidden by an admin"}
-              {!s.is_news && !s.hidden && ", hidden because the AI says it is not news"}
             </p>
+            <p className="font-bold">{s.headline}</p>
             <ul className="mt-2 space-y-2">
               {s.items.map((i) => (
                 <li key={i.id} className="flex items-center justify-between gap-3">

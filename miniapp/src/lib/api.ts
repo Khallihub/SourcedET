@@ -2,6 +2,31 @@ import { telegram } from "./telegram";
 
 export type Preferences = { language: "am" | "en"; topics: string[] };
 
+/** Name, username and photo come from Telegram. City and occupation are optional. */
+export type Profile = Preferences & {
+  id: number;
+  first_name: string;
+  last_name: string;
+  username: string;
+  photo_url: string | null;
+  city: string;
+  occupation: string;
+  plan: "free" | "plus";
+  plan_until: string | null;
+  plus_requested_at: string | null;
+  digest: boolean;
+  digest_hour: number;
+  blocked: boolean;
+};
+export type Extras = Pick<Profile, "city" | "occupation" | "digest" | "digest_hour">;
+export type Config = {
+  topics: string[];
+  ask_enabled: boolean;
+  free_ask_per_day: number;
+  plus_ask_per_day: number;
+  plus_price_birr: number;
+};
+
 type StoryBase = {
   id: number;
   headline: string;
@@ -13,7 +38,9 @@ type StoryBase = {
   topic: string | null;
   updated_at: string;
 };
-export type Story = StoryBase & { sources: { publisher: string; url: string }[]; langs: string[] };
+export type Story = StoryBase & { sources: { publisher: string; url: string }[]; langs: string[];
+  image: { url: string; source: string } | null; // hosted by the outlet, never by us
+};
 export type SourceItem = {
   id: number;
   title: string;
@@ -21,6 +48,7 @@ export type SourceItem = {
   url: string;
   lang: string;
   published_at: string;
+  image_url: string | null;
   source: string;
   via: string;
   stale: boolean;
@@ -92,11 +120,16 @@ export function getFeed(topics: string[], cursor: string | null, signal?: AbortS
 }
 export const getStory = (id: string, signal?: AbortSignal) =>
   request<StoryDetail>(`/clusters/${encodeURIComponent(id)}`, { signal });
-export const getConfig = () => request<{ topics: string[]; ask_enabled: boolean }>("/config");
+export const getConfig = () => request<Config>("/config");
 export const signIn = () =>
-  request<{ preferences: Preferences }>("/auth/telegram", { method: "POST", headers: signed() });
+  request<{ user: Profile; preferences: Preferences }>("/auth/telegram", { method: "POST", headers: signed() });
 export const savePreferences = (body: Preferences) =>
   request<Preferences>("/preferences", { method: "PUT", body, headers: signed() });
+export const saveExtras = (body: Extras) =>
+  request<Profile>("/me", { method: "PUT", body, headers: signed() });
+export const askForPlus = () =>
+  request<Profile>("/me/plus", { method: "POST", headers: signed() });
+export const deleteMe = () => request("/me", { method: "DELETE", headers: signed() });
 export const askNews = (question: string, storyId?: number, signal?: AbortSignal) =>
   request<Answer>("/ask", {
     method: "POST",
