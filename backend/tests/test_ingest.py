@@ -20,6 +20,31 @@ def test_phone_numbers_are_removed():
     assert "251" not in clean_text("Call +251 911 234567 now")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "0911234567", "0712 345 678", "07-12-34-56-78", "+251 (0)11 551 7700", "+251115517700",
+        "00251 911 23 45 67", "011 551 7700", "(011) 551-7700", "0 911 234 567", "251911234567",
+        "news.desk+tips@example.com.et",
+    ],
+)
+def test_contact_details_are_hidden(text):
+    out = clean_text(f"Contact {text}, please")
+    assert out in ("Contact [phone removed], please", "Contact [email removed], please")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "513,000,000 birr", "1,250,000.75 birr", "0.123456789 percent", "in 2018-2019 and 2026",
+        "251 million people", "ref 20261224001234567", "1 000 000 000 birr", "from 08:00 to 17:00",
+        "3.011551770012", "10,011,551,770,012", "@fanatelevision",
+    ],
+)
+def test_prices_years_and_references_stay(text):
+    assert clean_text(text) == text
+
+
 def test_excerpt_is_short():
     assert len(make_excerpt("word " * 500)) <= 401
 

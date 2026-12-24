@@ -15,7 +15,13 @@ LATIN = re.compile(r"[A-Za-z]")
 TAGS = re.compile(r"<[^>]+>")
 SPACES = re.compile(r"\s+")
 # Phone numbers must never reach the UI (brief rule 4: protect people).
-PHONE = re.compile(r"(?:\+?251|0)\s?9[\d\s-]{7,10}\d")
+# Mobiles (09, 07) and landlines (011 and the other area codes), written locally or with 251.
+# Exactly nine digits after the prefix, so prices, years and reference numbers stay.
+_GAP = r"[\s.()/-]{0,2}"
+PHONE = re.compile(
+    rf"(?<![\d.,])(?:(?:\+|00)?251{_GAP}(?:0{_GAP})?|\(?0\s?(?=[79])|\(?0)[1-579](?:{_GAP}\d){{8}}(?!\d)"
+)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 EXCERPT_MAX = 400  # chars — a teaser, not the article (brief: respect publishers)
 
@@ -42,12 +48,16 @@ def image_link(url: str | None, base: str = "") -> str | None:
     return url if ok and not re.search(r"[\s\"'<>\\]", url) else None
 
 
+def hide_contacts(text: str) -> str:
+    return EMAIL.sub("[email removed]", PHONE.sub("[phone removed]", text))
+
+
 def clean_text(text: str | None) -> str:
     if not text:
         return ""
     # NFKC turns styled letters (bold "𝗘𝘁𝗵𝗶𝗼") into plain ones, so search and matching work.
     text = unicodedata.normalize("NFKC", html.unescape(TAGS.sub(" ", text)))
-    text = PHONE.sub("[phone removed]", text)
+    text = hide_contacts(text)
     return SPACES.sub(" ", text).strip()
 
 
