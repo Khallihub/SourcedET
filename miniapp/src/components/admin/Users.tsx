@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { type AdminUser, call, problem, useAdmin } from "@/lib/admin";
+import { type AdminUser, call, type Payment, problem, useAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/i18n";
 import { Avatar } from "../Avatar";
 import { Badge, field, Head, pick, Problem, quiet } from "./ui";
@@ -100,6 +100,33 @@ export function Users() {
           </li>
         ))}
       </ul>
+      <Payments />
     </div>
+  );
+}
+
+const PAID = { paid: "good", pending: "warn", failed: "bad" } as const;
+
+function Payments() {
+  const { data, error } = useAdmin<Payment[]>("/payments");
+  if (!error && !data?.length) return null;
+  return (
+    <section>
+      <h2 className="mb-2 font-bold">Latest payments</h2>
+      <Problem text={error} />
+      <ul className="overflow-hidden rounded-[18px] border border-line bg-surface empty:hidden">
+        {data?.map((p) => (
+          <li key={p.tx_ref} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-line px-5 py-3 text-sm not-first:border-t">
+            <span className="min-w-44 flex-1">
+              <b>{p.name || (p.telegram_user_id ? `User ${p.telegram_user_id}` : "Deleted reader")}</b>
+              <span className="block text-[13px] text-muted">{p.tx_ref} · {timeAgo(p.created_at, "en")}</span>
+            </span>
+            <span>{p.amount_birr} birr</span>
+            {p.test && <Badge tone="off">Test, no real money</Badge>}
+            <Badge tone={PAID[p.status]}>{{ paid: "Paid", pending: "Not paid yet", failed: "Failed" }[p.status]}</Badge>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

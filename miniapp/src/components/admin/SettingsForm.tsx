@@ -25,7 +25,7 @@ const PLANS: Row[] = [
   { key: "plus_ask_per_day", label: "Plus: questions per day", min: 0, max: 1000,
     help: "Plus readers can also get the daily digest." },
   { key: "plus_price_birr", label: "Plus price per month (birr)", min: 0, max: 100000,
-    help: "Shown to readers for information. 0 hides it. The app does not take payments: you give Plus under Users." },
+    help: "What Chapa charges for 30 days. 0 hides the price and turns payment off. Without a Chapa key it is only shown." },
 ];
 const GROUPING: Row[] = [
   { key: "sim_auto_merge", label: "Join automatically from", min: 0, max: 1, step: 0.01,

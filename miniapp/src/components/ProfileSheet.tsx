@@ -6,6 +6,7 @@ import { TOPICS, useLanguage } from "@/lib/i18n";
 import { mayMessage } from "@/lib/telegram";
 import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
+import { PayPlus } from "./PayPlus";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { Sheet } from "./Sheet";
 import { Switch } from "./Switch";
@@ -120,7 +121,13 @@ export function ProfileSheet(props: { config: Config | null; onClose: () => void
                     </li>
                   ))}
                 </ul>
-                {profile.plus_requested_at ? (
+                {props.config.plus_payment !== "off" ? (
+                  <PayPlus config={props.config} blocked={profile.blocked}
+                    onPaid={(paid) => {
+                      setProfile(paid);
+                      setNote(t.payDone);
+                    }} />
+                ) : profile.plus_requested_at ? (
                   <p className="mt-3.5 text-sm font-semibold text-accent">{t.plusAsked}</p>
                 ) : (
                   <button className="more-button mt-4" disabled={busy || profile.blocked}
@@ -131,7 +138,9 @@ export function ProfileSheet(props: { config: Config | null; onClose: () => void
                     {t.askPlus}
                   </button>
                 )}
-                <p className="mt-2 text-center text-xs text-muted">{t.noPayment}</p>
+                {props.config.plus_payment === "off" && (
+                  <p className="mt-2 text-center text-xs text-muted">{t.noPayment}</p>
+                )}
               </>
             )}
           </section>

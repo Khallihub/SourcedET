@@ -25,6 +25,7 @@ export type Config = {
   free_ask_per_day: number;
   plus_ask_per_day: number;
   plus_price_birr: number;
+  plus_payment: "off" | "test" | "live"; // through Chapa
 };
 
 type StoryBase = {
@@ -145,6 +146,11 @@ export const saveExtras = (body: Extras) =>
   request<Profile>("/me", { method: "PUT", body, headers: signed() });
 export const askForPlus = () =>
   request<Profile>("/me/plus", { method: "POST", headers: signed() });
+export const startPayment = () =>
+  request<{ checkout_url: string }>("/me/plus/checkout", { method: "POST", headers: signed() });
+/** Has a payment arrived? The server asks Chapa, and only if this reader started one. */
+export const checkPayment = () =>
+  request<Profile>("/me/plus/check", { method: "POST", headers: signed() });
 export const deleteMe = () => request("/me", { method: "DELETE", headers: signed() });
 export const askNews = (question: string, storyId?: number, signal?: AbortSignal) =>
   request<Answer>("/ask", {

@@ -61,3 +61,10 @@ misleading sections stayed hidden, 1 still got through (a troop build-up taken f
 the 2 good ones were lost. A better prompt was not enough, so now the AI only drafts: **an admin reads
 every views section and approves it** before readers see it, and a new search never touches an
 approved one. Only this section waits for a person. News, groups and summaries do not.
+
+**Payment for Plus (24 Dec).** Claude read Chapa's and Telegram's documents before writing code, and that
+changed the design. Telegram wants digital services in Mini Apps sold for Stars, so Chapa runs in test
+mode and a live key alone does nothing. Chapa's own pages describe the webhook signature in two ways that
+do not agree, so we trust no message: every payment is checked again with Chapa's verify address. Tested
+with a stand-in for Chapa (wrong amount, currency, mode, repeated and made-up messages), not yet with a
+real Chapa test key.

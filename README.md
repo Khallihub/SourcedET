@@ -57,8 +57,19 @@ A picture is a link to the outlet's own file, shown with the outlet's name. We n
 
 At sign-in we store the name, username and photo link that Telegram sends. City and work are optional.
 Readers can delete all of it under **Profile and settings**. Plus gives more questions a day and a
-daily digest from the bot. The app takes no payments: a reader asks for Plus, and an admin gives it
+daily digest from the bot. Without a payment key a reader asks for Plus, and an admin gives it
 under **Users**. The worker sends the digest, once `TELEGRAM_BOT_TOKEN` is set.
+
+## Paying for Plus
+
+With `CHAPA_SECRET_KEY` and a price under **Settings**, readers pay on [Chapa](https://chapa.co)'s page
+with Telebirr, a bank app or a card, and get 30 days. Nothing renews by itself. Chapa's messages
+only make us look again: the amount, currency and mode always come from Chapa's verify address, and
+each payment counts once. We send Chapa no name, phone or email. Admins see payments under **Users**.
+
+**We run it with a test key, so no real money moves.** Telegram's rules say digital services inside Mini
+Apps are [sold for Telegram Stars](https://core.telegram.org/bots/payments-stars). A live key therefore does
+nothing until `CHAPA_LIVE=true`. Before that, sell Plus outside Telegram or add Stars.
 
 ## Telegram sign-in
 

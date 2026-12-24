@@ -100,6 +100,16 @@ export type AdminUser = Profile & {
   questions_24h: number;
 };
 
+export type Payment = {
+  tx_ref: string;
+  amount_birr: number;
+  status: "pending" | "paid" | "failed";
+  test: boolean;
+  created_at: string;
+  telegram_user_id: number | null;
+  name: string;
+};
+
 export type Overview = {
   items_24h: number;
   stories_24h: number;
