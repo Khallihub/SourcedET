@@ -8,6 +8,7 @@ import re
 from html import escape
 
 PROMPT_VERSION = "v6"
+LANGUAGE_NAMES = {"am": "Amharic", "en": "English"}
 
 TOPICS = [
     "banking_finance",

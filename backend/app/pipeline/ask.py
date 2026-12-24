@@ -12,6 +12,7 @@ from app.db import session
 from app.ingest.normalize import detect_lang
 from app.pipeline import prompts
 from app.pipeline.embed import get_embedder
+from app.pipeline.language import language_of, language_problem
 from app.pipeline.llm import AIUnavailable, call_json
 from app.pipeline.summarize import audit
 
@@ -124,10 +125,21 @@ def answer(question: str, story_id: int | None = None) -> dict:
         return declined
 
     source_block = prompts.render_items(reports)
-    user = f"{source_block}\n\n<question>{prompts.escape(question)}</question>"
+    lang = language_of(question)
+    user = (
+        f"{source_block}\n\n<question>{prompts.escape(question)}</question>\n\n"
+        f"Write the answer in {prompts.LANGUAGE_NAMES[lang]}, whatever language the reports use."
+    )
     try:
-        draft = call_json("ask", prompts.ASK_SYSTEM, user, prompts.ASK_SCHEMA, wait=False)
-        if draft is None or not draft["answerable"]:
+        for _ in range(2):  # a wrong language is a slip, and a second try usually gets it right
+            draft = call_json("ask", prompts.ASK_SYSTEM, user, prompts.ASK_SCHEMA, wait=False)
+            if draft is None or not draft["answerable"]:
+                return declined
+            problem = language_problem(draft["answer"], lang, f"{source_block} {question}")
+            if not problem:
+                break
+            audit("ask", None, {"problem": problem, "draft": draft}, "declined")
+        else:
             return declined
         by_id = {r["id"]: r for r in reports}
         cited = [by_id[i] for i in dict.fromkeys(draft["cited_item_ids"]) if i in by_id]

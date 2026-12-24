@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from app import runtime
 from app.db import session
 from app.pipeline import prompts
+from app.pipeline.language import language_problem
 from app.pipeline.llm import AIUnavailable, ai_off_reason, call_json
 
 log = logging.getLogger("zena.summarize")
@@ -40,19 +41,39 @@ def audit(stage: str, story_id: int | None, issue: dict, fallback: str = "headli
         )
 
 
+def wrong_language(texts: dict, material: str) -> str | None:
+    """The first text that is not in the language its name ends with."""
+    for name in ("title_en", "title_am", "summary_en", "summary_am", "differs_en", "differs_am"):
+        if problem := language_problem(texts[name] or "", name[-2:], material):
+            return f"{name} {problem}"
+    return None
+
+
 def summarize_story(items: list[dict], story_id: int | None = None) -> dict | None:
     """A checked summary, or None if it must not be shown. Raises AIUnavailable when offline."""
     source_block = prompts.render_items(items)
-    draft = call_json(
-        "summarize",
-        prompts.SUMMARIZE_SYSTEM,
-        f"Summarise this story.\n\n{source_block}",
-        prompts.SUMMARIZE_SCHEMA,
-    )
-    if draft is None:
+    reminder = ""
+    for _ in range(2):  # a wrong language is a slip, and a second try usually gets it right
+        draft = call_json(
+            "summarize",
+            prompts.SUMMARIZE_SYSTEM,
+            f"Summarise this story.\n\n{source_block}{reminder}",
+            prompts.SUMMARIZE_SCHEMA,
+        )
+        if draft is None:
+            return None
+        if not draft["is_news"]:
+            return draft  # hidden from the feed, so there is nothing to check
+        problem = wrong_language(draft, source_block)
+        if not problem:
+            break
+        audit("summarize", story_id, {"problem": problem, "draft": draft})
+        reminder = (
+            "\n\nWrite every _en field fully in English and every _am field fully in Amharic, "
+            "with no words from other languages."
+        )
+    else:
         return None
-    if not draft["is_news"]:
-        return draft  # hidden from the feed, so there is nothing to check
 
     outlets = {it["id"]: it["source_name"] for it in items}
     differs = prompts.marked_ids(draft["differs_en"], draft["differs_am"])
