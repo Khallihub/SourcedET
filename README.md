@@ -33,6 +33,12 @@ run `uv run python -m app.pipeline.run --regroup`.
 
 Or run everything in containers: `docker compose --profile app up --build`.
 
+## The live server
+
+`docker-compose.prod.yml` adds HTTPS (Caddy) and the bot. On the server: clone this repository, write
+`DOMAIN=` and `BOT_LINK=https://t.me/<your bot>` to `.env` and the secrets to `backend/.env`, then run
+`./deploy/deploy.sh`. The same command updates it later.
+
 ## Admin panel and news sources
 
 Set `ADMIN_SECRET` in `backend/.env` (`openssl rand -hex 16`), restart the API and open `/admin`.

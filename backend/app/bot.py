@@ -1,7 +1,8 @@
 """Minimal Telegram bot: /start replies with a button that opens the Mini App.
 
 Long-polling, no extra dependency. Run: python -m app.bot
-Also do once in @BotFather: /newbot, then /setmenubutton (or /newapp) pointing at MINIAPP_URL.
+It also sets the button beside the message box, so nothing is needed in @BotFather after /newbot.
+For links that open a story, set the Main Mini App there (Bot Settings > Configure Mini App).
 """
 
 import logging
@@ -28,6 +29,11 @@ def main() -> None:
     open_button = {"text": "📰 Open ZenaPulse", "web_app": {"url": s.miniapp_url}}
     offset = 0
     with httpx.Client(timeout=40) as client:
+        menu = {"type": "web_app", "text": "ዜና", "web_app": {"url": s.miniapp_url}}
+        try:
+            client.post(f"{api}/setChatMenuButton", json={"menu_button": menu}).raise_for_status()
+        except httpx.HTTPError as exc:
+            log.warning("menu button not set: %s", type(exc).__name__)  # its text holds the token
         log.info("bot polling…")
         while True:
             try:
@@ -45,7 +51,7 @@ def main() -> None:
                             },
                         )
             except httpx.HTTPError as exc:
-                log.warning("polling error: %s", exc)
+                log.warning("polling error: %s", type(exc).__name__)
                 time.sleep(3)
 
 

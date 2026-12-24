@@ -1,0 +1,33 @@
+# The live server. deploy/deploy.sh runs this on top of docker-compose.yml.
+# DOMAIN and BOT_LINK come from .env next to this file; secrets from backend/.env.
+x-backend: &live
+  restart: unless-stopped
+  environment:
+    MINIAPP_URL: "https://${DOMAIN}"
+    CORS_ORIGINS: "https://${DOMAIN}"
+    ALLOW_DEV_AUTH: "false"
+services:
+  db: {restart: unless-stopped}
+  api: *live
+  worker: *live
+  bot:
+    <<: *live
+    profiles: [app]
+    build: ./backend
+    env_file: [backend/.env]
+    command: ["uv", "run", "--no-sync", "python", "-m", "app.bot"]
+  web:
+    restart: unless-stopped
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: "https://${DOMAIN}"
+        NEXT_PUBLIC_APP_LINK: "${BOT_LINK}"
+  caddy:
+    image: caddy:2-alpine
+    profiles: [app]
+    restart: unless-stopped
+    environment: {DOMAIN: "${DOMAIN}"}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["./deploy/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+volumes:
+  caddy:

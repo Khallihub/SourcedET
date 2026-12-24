@@ -1,6 +1,12 @@
 # docker compose up -d --wait                 only the database, for normal development
 # docker compose --profile app up --build     everything: database, API, worker and Mini App
 # Port 5433 so it never clashes with another Postgres on 5432.
+x-backend: &backend
+  profiles: [app]
+  build: ./backend
+  env_file: [{path: backend/.env, required: false}]
+  environment: {DATABASE_URL: "postgresql://zena:zena@db:5432/zena", RUN_WORKER: "false"}
+  depends_on: {db: {condition: service_healthy}}
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -15,17 +21,12 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-  api: &backend
-    profiles: [app]
-    build: ./backend
-    env_file: [{path: backend/.env, required: false}]
-    environment: {DATABASE_URL: "postgresql://zena:zena@db:5432/zena", RUN_WORKER: "false"}
+  api:
+    <<: *backend
     ports: ["127.0.0.1:8010:8000"]
-    depends_on: {db: {condition: service_healthy}}
   worker:
     <<: *backend
     command: ["uv", "run", "--no-sync", "python", "-m", "app.worker"]
-    ports: !reset []
   web:
     profiles: [app]
     build: ./miniapp
