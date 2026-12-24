@@ -3,14 +3,16 @@
 import { useState } from "react";
 import { type AdminStory, call, problem, useAdmin } from "@/lib/admin";
 import { timeAgo } from "@/lib/i18n";
+import { ViewsReview } from "./ViewsReview";
 import { Badge, card, field, Head, Problem, quiet } from "./ui";
 
 export function Stories() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [grouped, setGrouped] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const { data, error, reload, setError } = useAdmin<AdminStory[]>(
-    `/stories?${new URLSearchParams({ q: query, grouped: String(grouped) })}`,
+    `/stories?${new URLSearchParams({ q: query, grouped: String(grouped), waiting: String(waiting) })}`,
   );
   const act = async (work: () => Promise<unknown>) => {
     try {
@@ -22,7 +24,7 @@ export function Stories() {
   };
   return (
     <div className="space-y-4">
-      <Head title="Stories" note="Fix a wrong group, find different views, or hide a story from readers." />
+      <Head title="Stories" note="Fix a wrong group, approve different views, or hide a story from readers." />
       <form className="flex gap-2.5"
         onSubmit={(e) => {
           e.preventDefault();
@@ -38,9 +40,14 @@ export function Stories() {
           onChange={(e) => setGrouped(e.target.checked)} />
         Only stories with several reports
       </label>
+      <label className="flex min-h-11 items-center gap-3">
+        <input type="checkbox" className="size-5 accent-(--switch)" checked={waiting}
+          onChange={(e) => setWaiting(e.target.checked)} />
+        Only stories with views to approve
+      </label>
       <Problem text={error} />
       {!data && !error && <p>Loading</p>}
-      {data?.length === 0 && <p className="text-muted">No stories match.</p>}
+      {data?.length === 0 && <p className="text-muted">{waiting ? "No views are waiting." : "No stories match."}</p>}
       {data?.map((s) => {
         const visible = s.is_news && !s.hidden;
         return (
@@ -74,15 +81,16 @@ export function Stories() {
             </button>
             {visible && (
               <button className={`${quiet} mt-3`} disabled={s.views_status === "pending"}
-                onClick={() => act(() => call(`/stories/${s.id}/views`, s.views_status === "ok" ? "DELETE" : "POST"))}>
+                onClick={() => act(() => call(`/stories/${s.id}/views`, "POST"))}>
                 {{
                   none: "Find different views",
                   pending: "Looking for views",
-                  ok: "Remove the views",
+                  ok: "Look for views again",
                   empty: "No clear views found. Try again",
                 }[s.views_status]}
               </button>
             )}
+            <ViewsReview story={s} act={act} />
           </div>
         );
       })}

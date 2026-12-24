@@ -131,7 +131,7 @@ export function SettingsForm() {
       <section className={box}>
         <h2 className="text-lg font-extrabold">Feed</h2>
         {toggle("show_images", "Show the outlets' pictures")}
-        {toggle("show_views", "Look for different views on disputed stories")}
+        {toggle("show_views", "Different views on disputed stories (you approve each one)")}
         {numbers(FEED)}
         <fieldset>
           <legend className="mb-1 text-sm font-semibold">Topic buttons, in this order</legend>

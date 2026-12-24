@@ -59,6 +59,9 @@ export function Overview() {
           note={`of $${data.daily_ai_budget_usd.toFixed(2)} limit`} />
         <Kpi label="Readers signed in" value={String(data.users)}
           note={`${data.plus_requests} waiting for Plus`} tone={data.plus_requests ? "warn" : undefined} />
+        <Kpi label="Views to approve" value={String(data.views_waiting)}
+          note={data.views_waiting ? "Read them under Stories" : "Nothing is waiting"}
+          tone={data.views_waiting ? "warn" : undefined} />
       </div>
       <section className={card}>
         <h2 className="mb-2 text-lg font-extrabold">Services</h2>
@@ -78,6 +81,7 @@ const STAGES: Record<string, string> = {
   summarize: "Summary",
   faithfulness: "Summary check",
   ask: "Ask the News",
+  views: "Different views",
 };
 
 /** Every AI answer we refused to show, and why. */

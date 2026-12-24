@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type Profile, request } from "./api";
+import { ApiError, type Profile, request, type View } from "./api";
 
 const KEY = "zena-admin"; // sessionStorage: forgotten when the tab closes
 
@@ -88,6 +88,8 @@ export type AdminStory = {
   hidden: boolean;
   updated_at: string;
   views_status: "none" | "pending" | "ok" | "empty";
+  views_at: string | null;
+  views: (View & { approved: boolean })[];
   items: { id: number; title: string; url: string; publisher: string; similarity: number | null }[];
 };
 
@@ -106,6 +108,7 @@ export type Overview = {
   sources_ok: number;
   users: number;
   plus_requests: number;
+  views_waiting: number;
   daily_ai_budget_usd: number;
   items: number;
   stories: number;
