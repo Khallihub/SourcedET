@@ -15,6 +15,8 @@ os.environ.update(
     SIM_AUTO_MERGE="0.8",
     ADMIN_SECRET="test-secret-long-enough",
     TELEGRAM_BOT_TOKEN="123456:TEST-TOKEN",
+    CHAPA_SECRET_KEY="",
+    CHAPA_LIVE="false",
 )
 
 

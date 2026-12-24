@@ -1,19 +1,21 @@
 """Endpoints for the Mini App. Reading is open to everyone; preferences and Ask the News
 need a verified Telegram user."""
 
+import logging
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import runtime, users
+from app import payments, runtime, users
 from app.api.auth import TelegramUser
 from app.db import session
 from app.pipeline import ask as ask_news
 from app.pipeline.prompts import TOPICS
 
 router = APIRouter(prefix="/api/v1")
+log = logging.getLogger("zena.api")
 
 # A source is stale when its last try failed or it has not been read for over an hour.
 STALE = """(s.enabled AND (s.status = 'error' OR s.last_ok_at < now()
@@ -29,6 +31,7 @@ def app_config():
         "free_ask_per_day": s.ask_per_user_per_day,
         "plus_ask_per_day": s.plus_ask_per_day,
         "plus_price_birr": s.plus_price_birr,
+        "plus_payment": payments.mode(),
     }
 
 
@@ -233,6 +236,54 @@ def ask_for_plus(user: TelegramUser):
             (user["id"],),
         )
     return users.profile(user["id"])
+
+
+@router.post("/me/plus/checkout")
+def pay_for_plus(user: TelegramUser):
+    reader = users.profile(user["id"]) or users.sign_in(user)
+    if payments.mode() == "off":
+        raise HTTPException(404, "Payment is not available")
+    if reader["blocked"]:
+        raise HTTPException(403, "This account cannot buy Plus")
+    if reader["plan"] == "plus":
+        raise HTTPException(409, "You already have Plus")
+    try:
+        return {"checkout_url": payments.checkout(user["id"])}
+    except OverflowError as exc:
+        raise HTTPException(429, "Too many payments started today") from exc
+    except payments.PaymentError as exc:
+        log.warning("Checkout failed: %s", exc)
+        raise HTTPException(502, "The payment page could not be opened") from exc
+
+
+@router.post("/me/plus/check")
+def check_my_payment(user: TelegramUser):
+    try:
+        payments.confirm_open(user["id"])
+    except payments.PaymentError as exc:
+        log.warning("Could not check a payment: %s", exc)
+        raise HTTPException(502, "The payment could not be checked") from exc
+    return users.profile(user["id"]) or users.sign_in(user)
+
+
+def _look_again(tx_ref: object) -> dict:
+    try:
+        payments.confirm(str(tx_ref or "")[:100].replace("\0", ""))
+    except payments.PaymentError as exc:  # anything but 200 makes Chapa send it again
+        log.warning("Could not check a payment: %s", exc)
+        raise HTTPException(503, "Try again") from exc
+    return {"received": True}
+
+
+@router.get("/payments/chapa")
+def chapa_callback(trx_ref: str = "", tx_ref: str = ""):
+    """Open to anyone, and harmless: it only makes us ask Chapa about a payment we started."""
+    return _look_again(trx_ref or tx_ref)
+
+
+@router.post("/payments/chapa")
+def chapa_webhook(body: Annotated[dict, Body()]):
+    return _look_again(body.get("tx_ref") or body.get("trx_ref"))
 
 
 @router.delete("/me")

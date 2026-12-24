@@ -8,7 +8,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app import runtime, users
+from app import payments, runtime, users
 from app.api.auth import admin
 from app.db import session
 from app.ingest.plugins import PLUGINS
@@ -374,6 +374,11 @@ def change_user(user_id: int, body: UserPatch):
 def remove_user(user_id: int):
     users.delete(user_id)
     return {"deleted": True}
+
+
+@router.get("/payments")
+def list_payments():
+    return payments.latest()
 
 
 @router.get("/settings")

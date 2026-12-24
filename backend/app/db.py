@@ -3,7 +3,7 @@
 sources      registry + health of each feed          items        one row per article / post
 stories      items about the same event              story_items  which items belong to which story
 llm_calls    every AI call (tokens, time, result)    ai_audit_events  every AI answer we rejected
-users        readers: Telegram profile, choices, plan
+users        readers: Telegram profile, choices, plan   payments  what was paid for Plus
 """
 
 from collections.abc import Iterator
@@ -171,6 +171,20 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS digest_sent_on date;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked boolean NOT NULL DEFAULT false;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+
+CREATE TABLE IF NOT EXISTS payments (              -- Plus through Chapa (app/payments.py)
+    tx_ref            text PRIMARY KEY,            -- ours, random
+    telegram_user_id  bigint REFERENCES users(telegram_user_id) ON DELETE SET NULL,
+    amount_birr       integer NOT NULL,
+    days              integer NOT NULL,
+    test              boolean NOT NULL,            -- test mode: no real money
+    status            text NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending','paid','failed')),
+    chapa_ref         text,
+    created_at        timestamptz NOT NULL DEFAULT now(),
+    paid_at           timestamptz
+);
+CREATE INDEX IF NOT EXISTS payments_user_idx ON payments (telegram_user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS ask_log (               -- for the daily limit; questions are not kept
     telegram_user_id  bigint NOT NULL,
