@@ -56,7 +56,7 @@ def _rebuild_stories(conn, story_ids: list[int]) -> None:
     conn.execute(
         """UPDATE stories st SET summary_status='pending', title_en=NULL, title_am=NULL,
                   summary_en=NULL, summary_am=NULL, differs_en=NULL, differs_am=NULL,
-                  headline=rest.headline, updated_at=rest.latest,
+                  coverage=NULL, headline=rest.headline, updated_at=rest.latest,
                   views_status='none', views_at=NULL
            FROM (SELECT si.story_id, max(i.published_at) AS latest,
                         (array_agg(i.title ORDER BY i.published_at))[1] AS headline
@@ -337,9 +337,14 @@ def split_story(story_id: int, item_id: int):
             (item["title"], item["published_at"]),
         ).fetchone()["id"]
         conn.execute(
-            """UPDATE story_items SET story_id=%s, method='seed', similarity=NULL
+            """UPDATE story_items SET story_id=%s, method='seed', similarity=NULL,
+                      undecided=false
                WHERE item_id=%s""",
             (new_id, item_id),
+        )
+        conn.execute(  # a person decided, so the pipeline must not join them again
+            "INSERT INTO story_pairs (a, b, reports, by_admin) VALUES (%s, %s, %s, true)",
+            (story_id, new_id, len(members)),
         )
         _rebuild_stories(conn, [story_id])
     return {"id": new_id}

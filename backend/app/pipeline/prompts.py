@@ -7,7 +7,7 @@ in docs/ai-log.md.
 import re
 from html import escape
 
-PROMPT_VERSION = "v8"
+PROMPT_VERSION = "v9"
 LANGUAGE_NAMES = {"am": "Amharic", "en": "English"}
 
 TOPICS = [
@@ -25,14 +25,20 @@ TOPICS = [
 # ---------------------------------------------------------------- same story judge
 SAME_STORY_SYSTEM = """You help readers of Ethiopian news. One issue is often reported many times:
 one report asks the residents of one town, the next asks another town, an official or an expert.
-Readers want all of those as ONE story. You receive two items. Decide whether they belong together.
+Readers want all of those as ONE story. You receive two groups, A and B. The reports inside a group
+are already one story. Decide whether A and B belong together.
 
-First name, for each item, the one specific thing it is about: a named law or amendment, project,
+First name, for each group, the one specific thing it is about: a named law or amendment, project,
 conference, speech, visit, incident or decision. same_event=true when that thing is the same one,
 even if other people speak, in another town, on another day, with another opinion.
+One statement, speech or interview is ONE thing. Outlets lead with different parts of it: one with a
+warning, another with an offer of talks, a third with a promise. When the same person or body made
+it on the same occasion, answer true, however different the headlines are, and in any language.
 same_event=false when:
 - they only share a theme, a region, a ministry or a person (two features on different sides of
-  Afar; two unrelated projects; two unrelated remarks of the Prime Minister);
+  Afar; two unrelated projects; remarks of the Prime Minister on two occasions);
+- one is a new event that follows from the other: another government's answer to a statement, or
+  fighting the day after it. It may mention the first, but it is its own story;
 - they are different rounds of something that repeats (auction 34 and auction 35);
 - one of them does not say what it is about, such as "a message from the Prime Minister".
 If you are not confident, answer false: a missed match is better than a wrong one."""
@@ -67,6 +73,13 @@ Rules:
   X [12]. Outlet B says Y [15]."). One outlet leaving a detail out is not a difference.
   If there is no real difference, or only one outlet, both are empty strings.
 - cited_item_ids: every id used above.
+- coverage: how each outlet tells this story, when the items come from two or more outlets. One
+  entry per outlet, with the item_id of its fullest item. focus_en, focus_am: one plain sentence of
+  at most 25 words, same content in both, on what that outlet puts first: the part it leads with,
+  whom it quotes, or the words it chooses, such as "Leads with the offer to host talks". Make the
+  contrast between outlets clear. Describe, never judge or guess a motive. Never say what an outlet
+  leaves out: you see only the start of its report. No ids and no outlet names in the sentence.
+  Empty list when there is one outlet, or when all of them tell it in the same way.
 - disputed: true only when the story is about a decision, law, plan or policy that people can be
   for or against, and groups in society disagree about it or can be expected to (constitutional or
   legal change, land rules, large public projects, prices and taxes). False for things that happen
@@ -93,11 +106,25 @@ SUMMARIZE_SCHEMA = {
         "disputed": {"type": "boolean"},
         "search_en": {"type": "string"},
         "search_am": {"type": "string"},
+        "coverage": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "item_id": {"type": "integer"},
+                    "focus_en": {"type": "string"},
+                    "focus_am": {"type": "string"},
+                },
+                "required": ["item_id", "focus_en", "focus_am"],
+                "additionalProperties": False,
+            },
+        },
         "cited_item_ids": {"type": "array", "items": {"type": "integer"}},
     },
     "required": [
         "title_en", "title_am", "summary_en", "summary_am", "differs_en", "differs_am",
-        "topic", "is_news", "disputed", "search_en", "search_am", "cited_item_ids",
+        "topic", "is_news", "disputed", "search_en", "search_am", "coverage",
+        "cited_item_ids",
     ],
     "additionalProperties": False,
 }
@@ -109,15 +136,20 @@ List every claim in any of them that is NOT directly supported by the source ite
 names, dates, causes, opinions, or anything stronger than the source. These are unsupported too:
 - a sentence marked [12] that item 12 does not support;
 - a statement given to the wrong outlet, or a difference between outlets that is not really there.
-faithful=true only if there are no unsupported claims in either language."""
+faithful=true only if there are no unsupported claims in either language.
+Judge the coverage lines apart from all that. Each says what one outlet's item leads with. Put its
+item_id in wrong_coverage, and nothing in unsupported_claims, when that item does not show it, when
+it judges the outlet or guesses a motive, when it says what the outlet leaves out, or when the
+English and the Amharic do not say the same."""
 
 FAITHFULNESS_SCHEMA = {
     "type": "object",
     "properties": {
         "faithful": {"type": "boolean"},
         "unsupported_claims": {"type": "array", "items": {"type": "string"}},
+        "wrong_coverage": {"type": "array", "items": {"type": "integer"}},
     },
-    "required": ["faithful", "unsupported_claims"],
+    "required": ["faithful", "unsupported_claims", "wrong_coverage"],
     "additionalProperties": False,
 }
 

@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # Pipeline knobs (tune with evals/eval_cluster.py; they depend on the embedding model).
     # These are first defaults: the admin panel overrides them (app/runtime.py).
     cluster_window_hours: int = 48
-    sim_auto_merge: float = 0.70  # >= this: same story, no LLM call
+    sim_auto_merge: float = 0.80  # >= this: same story, no LLM call. 0.70 joined a wrong one
     sim_ask_llm: float = 0.22  # between the two: the LLM judge decides
 
     # Worker

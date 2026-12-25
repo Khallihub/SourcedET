@@ -71,6 +71,8 @@ ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_en text;  -- AI titles, shown
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS title_am text;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_en text; -- where outlets disagree, if they do
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_am text;
+-- What each outlet leads with: [{"item_id": 1, "en": "...", "am": "..."}], one line per outlet.
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS coverage jsonb;
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false; -- by an admin
 -- Different views on disputed stories (pipeline/views.py):
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS search_en text;
@@ -112,6 +114,19 @@ CREATE TABLE IF NOT EXISTS story_items (
 
 -- Stands alone only because the AI could not be asked. Judged again once it can (cluster.py).
 ALTER TABLE story_items ADD COLUMN IF NOT EXISTS undecided boolean NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS story_pairs (           -- two stories found to be different things
+    a         bigint NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    b         bigint NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    reports   integer NOT NULL,                   -- in both together when they were compared
+    by_admin  boolean NOT NULL DEFAULT false,     -- split by a person: never joined again
+    PRIMARY KEY (a, b),
+    CHECK (a < b)
+);
+CREATE TABLE IF NOT EXISTS story_moves (           -- so shared links survive when stories join
+    old_id    bigint PRIMARY KEY,
+    story_id  bigint NOT NULL REFERENCES stories(id) ON DELETE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS llm_calls (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

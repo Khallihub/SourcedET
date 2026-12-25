@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AskSheet } from "@/components/AskSheet";
 import { Cited } from "@/components/Cited";
+import { Coverage } from "@/components/Coverage";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { Notice } from "@/components/Notice";
@@ -189,6 +190,7 @@ export default function StoryPage() {
               ) : (
                 <p className="text-sm text-muted">{t.noSummary}</p>
               )}
+              <Coverage lines={story.coverage} items={items} />
               <Views views={story.views} />
               <h2 className="section">{t.sources}</h2>
               <ul className="sources">

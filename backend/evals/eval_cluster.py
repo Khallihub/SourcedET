@@ -79,7 +79,7 @@ def main() -> None:
             if score_ >= hi:
                 preds.append(True)
             elif score_ >= lo:
-                preds.append(judge_same_story(items[int(r["item_a"])], items[int(r["item_b"])]))
+                preds.append(judge_same_story([items[int(r["item_a"])]], [items[int(r["item_b"])]]))
             else:
                 preds.append(False)
         p, r_, f = score(preds, gold)

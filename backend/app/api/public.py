@@ -128,9 +128,14 @@ def feed(
 @router.get("/clusters/{story_id}")
 def cluster(story_id: int):
     with session() as conn:
+        moved = conn.execute(  # it joined another story after this link was shared
+            "SELECT story_id FROM story_moves WHERE old_id=%s", (story_id,)
+        ).fetchone()
+        story_id = moved["story_id"] if moved else story_id
         story = conn.execute(
             """SELECT id, headline, title_en, title_am, summary_en, summary_am, summary_status,
-                      differs_en, differs_am, topic, updated_at
+                      differs_en, differs_am, coalesce(coverage, '[]') AS coverage,
+                      topic, updated_at
                FROM stories WHERE id=%s AND is_news AND NOT hidden""",
             (story_id,),
         ).fetchone()

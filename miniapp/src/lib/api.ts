@@ -73,6 +73,7 @@ export type StoryDetail = StoryBase & {
   views: View[];
   differs_en: string | null;
   differs_am: string | null;
+  coverage: { item_id: number; en: string; am: string }[]; // what each outlet leads with
   items: SourceItem[];
 };
 export type StoryPage = {

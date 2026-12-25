@@ -82,3 +82,17 @@ objections and one more try, which must pass every check again.
 
 **A new name (25 Dec).** ZenaPulse is now **Zena Plus**. The paid plan was called Plus, so it is now
 Premium. The bot's address (`@ZenaPulseBot`) and the code's own names (`plan='plus'`) stay as they were.
+
+**One statement, three stories (25 Dec).** Six outlets reported the Prime Minister's statement on Sudan, each
+leading with another part: the warning to the RSF, the ban on attacks, the offer to host talks. A
+replay on 161 real reports from three days, with a judge that is always right, still gave three stories. The
+cause was our code, not the AI: a report was compared with its 3 closest stories only, while reports of
+this statement stood as far as place 21 from each other, and two existing stories were never compared.
+Now a report meets 5 stories, the judge sees up to 4 reports of each, and close stories are compared
+with each other (`run_joining`). The same replay gives one story with all six. One of three automatic
+joins was wrong (the next day's fighting, 0.72), so joining without the judge now needs 0.80.
+
+**Prompts v9.** One statement is one thing, whichever part an outlet leads with; an answer to it or a later
+event is its own story. Summaries of several outlets also get one line per outlet on what it leads with,
+shown as "How each outlet tells it". The checker reads each line, and a wrong one is dropped alone.
+Not yet measured with the real model: only the code around it is tested.
