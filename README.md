@@ -48,6 +48,12 @@ and feed settings. `sources.yaml` only fills an empty database the first time.
 A source is a plug-in of one of three types: RSS feed, public Telegram channel, or web page. For a
 new type, add one class to `backend/app/ingest/plugins.py`; the panel offers it by itself.
 
+## Tone of the coverage
+
+A story from two or more outlets shows the share of positive, neutral and negative reports, and any loaded
+words an outlet uses itself. The AI reads the headline and excerpt only, twice, and must show the words.
+**Settings** can switch it off.
+
 ## Pictures
 
 A picture is a link to the outlet's own file, shown with the outlet's name. We never copy it, and

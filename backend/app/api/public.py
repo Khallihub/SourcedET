@@ -135,9 +135,9 @@ def cluster(story_id: int):
         story = conn.execute(
             """SELECT id, headline, title_en, title_am, summary_en, summary_am, summary_status,
                       differs_en, differs_am, coalesce(coverage, '[]') AS coverage,
-                      topic, updated_at
+                      CASE WHEN %s THEN tone END AS tone, topic, updated_at
                FROM stories WHERE id=%s AND is_news AND NOT hidden""",
-            (story_id,),
+            (runtime.load().show_tone, story_id),
         ).fetchone()
         if not story:
             raise HTTPException(404, "story not found")

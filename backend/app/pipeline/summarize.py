@@ -26,7 +26,7 @@ VIEWS_AGAIN_HOURS = 6
 WORKERS = 4
 
 
-def _story_items(conn, story_id: int) -> list[dict]:
+def story_items(conn, story_id: int) -> list[dict]:
     return conn.execute(
         """SELECT * FROM (
                SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, s.publisher AS source_name
@@ -144,7 +144,7 @@ def summarize_story(items: list[dict], story_id: int | None = None) -> dict | No
 
 def _process(story: dict) -> str:
     with session() as conn:
-        items = _story_items(conn, story["id"])
+        items = story_items(conn, story["id"])
     try:
         result = summarize_story(items, story["id"])
     except AIUnavailable:

@@ -95,4 +95,22 @@ joins was wrong (the next day's fighting, 0.72), so joining without the judge no
 **Prompts v9.** One statement is one thing, whichever part an outlet leads with; an answer to it or a later
 event is its own story. Summaries of several outlets also get one line per outlet on what it leads with,
 shown as "How each outlet tells it". The checker reads each line, and a wrong one is dropped alone.
-Not yet measured with the real model: only the code around it is tested.
+In the first test with the real model it wrote lines for 2 of 6 outlets; now it must for each.
+
+**The judge, with real Gemini.** Claude first tested pairs of its own choice, saw no wrong join and said so. A
+full run on 26 Sudan reports then joined Egypt's accusation and a UN warning with the Prime Minister's
+statement, and still split that statement in three. The main model was busy, and on 30 hand-labelled pairs
+the last backup, `gemini-3.1-flash-lite`, made 6 wrong joins of 18; `gemini-3.5-flash-lite` made none. The
+judge now names both events before it decides (2 of 18), and the weakest model never judges: with no
+other model free, the question waits (`NOT_FOR` in `llm.py`). The same full run then put all six reports
+in one story. Two related reports joined it too (a Saudi call and Sudan's reply), so read groups by hand.
+
+**Prompts v10: tone of the coverage.** Share of positive, neutral and negative reports, and loaded words in
+the outlet's own voice (`pipeline/tone.py`). We do not give outlets a bias score: we read only a headline and
+an excerpt, so a score would claim more than we know. A label needs two AI readings that agree, and words
+that plain code finds in the report. On 8 reports we wrote and labelled ourselves (Amharic and English), all
+right in 3 of 3 runs; they were clear cases. The six real Sudan reports were neutral in every run.
+No person approves this section, so read the first ones. **Settings** can switch it off.
+
+**An old fault the real run showed.** Threads that made the first AI call together each built a Gemini client,
+and the spare ones closed in the middle of a call. It looked like "AI unavailable". Now they share one.

@@ -58,7 +58,7 @@ def judge_same_story(a: list[dict], b: list[dict]) -> bool | None:
             return bool(out and out["same_event"] and out["confidence"] != "low")
         except AIUnavailable:
             # A busy moment is worth waiting out. Switched off or used up for the day is not.
-            if pause is None or ai_off_reason() or out_of_models():
+            if pause is None or ai_off_reason() or out_of_models("same_story"):
                 return None
             time.sleep(pause)
 
@@ -143,7 +143,7 @@ def _join(conn, keep: int, drop: int, sim: float) -> None:
     conn.execute("UPDATE story_moves SET story_id=%(keep)s WHERE story_id=%(drop)s", ids)
     conn.execute("INSERT INTO story_moves (old_id, story_id) VALUES (%(drop)s, %(keep)s)", ids)
     conn.execute(
-        """UPDATE stories SET summary_status='pending',
+        """UPDATE stories SET summary_status='pending', tone=NULL,
                   updated_at=greatest(updated_at, (SELECT updated_at FROM stories
                                                    WHERE id=%(drop)s))
            WHERE id=%(keep)s""",
@@ -174,7 +174,7 @@ def _assign(
         if match:
             story_id = match["story_id"]
             conn.execute(
-                """UPDATE stories SET summary_status='pending',
+                """UPDATE stories SET summary_status='pending', tone=NULL,
                           updated_at=greatest(updated_at, %s) WHERE id=%s""",
                 (item["published_at"], story_id),
             )
@@ -216,7 +216,7 @@ def run_clustering(limit: int = 500) -> dict[str, int]:
         work = _work(conn, model, limit)
 
     for item in work:
-        if item["own_story"] and (ai_off_reason() or out_of_models()):
+        if item["own_story"] and (ai_off_reason() or out_of_models("same_story")):
             break  # the rest was judged as far as possible before
         with session() as conn:
             alone = item["own_story"] is None or conn.execute(
@@ -283,7 +283,7 @@ def _pairs(conn, model: str, s: runtime.RuntimeSettings) -> list[dict]:
 
 def run_joining() -> int:
     """Join stories that turned out to be one. Returns how many disappeared into another."""
-    if ai_off_reason() or out_of_models():
+    if ai_off_reason() or out_of_models("same_story"):
         return 0
     s = runtime.load()
     with session() as conn:

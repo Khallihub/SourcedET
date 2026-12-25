@@ -69,7 +69,12 @@ export type View = {
   url: string;
   published_at: string;
 };
+export type Tone = "favourable" | "neutral" | "critical";
+/** Read from the headline and excerpt. `tone` is null when two AI readings did not agree. */
+export type ToneReport = { item_id: number; tone: Tone | null; quote: string; loaded: string };
+export type StoryTone = { subject_en?: string; subject_am?: string; reports: ToneReport[] };
 export type StoryDetail = StoryBase & {
+  tone: StoryTone | null; // null until it has been read
   views: View[];
   differs_en: string | null;
   differs_am: string | null;

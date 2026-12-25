@@ -1,4 +1,4 @@
-"""One full cycle: ingest -> embed -> group -> join stories -> summarise -> find other views.
+"""One full cycle: ingest -> embed -> group -> join stories -> summarise -> tone -> other views.
 
 Run once:       python -m app.pipeline.run
 Group again:    python -m app.pipeline.run --regroup
@@ -17,6 +17,7 @@ from app.ingest.runner import run_ingest
 from app.pipeline.cluster import run_clustering, run_joining
 from app.pipeline.embed import embed_new_items
 from app.pipeline.summarize import run_summaries
+from app.pipeline.tone import run_tone
 from app.pipeline.views import run_views
 
 log = logging.getLogger("zena.pipeline")
@@ -36,6 +37,7 @@ def run_cycle(force: bool = True) -> dict:
             "cluster": run_clustering(),
             "joined": run_joining(),
             "summaries": run_summaries(),
+            "tone": run_tone(),
             "views": run_views(),
         }
     log.info("cycle done: %s", report)

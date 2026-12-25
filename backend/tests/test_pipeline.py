@@ -315,12 +315,12 @@ def test_what_the_ai_could_not_judge_is_judged_later(db, add_item, monkeypatch, 
         return {"same_event": same, "confidence": "high", "reason": ""}
 
     monkeypatch.setattr(cluster, "call_json", fake)
-    monkeypatch.setattr(cluster, "out_of_models", lambda: True)
+    monkeypatch.setattr(cluster, "out_of_models", lambda *_: True)
     monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
     add_item("Capital", A)
     add_item("Fortune", B)
     assert group()["seed"] == 2  # both are in the feed meanwhile
-    monkeypatch.setattr(cluster, "out_of_models", lambda: False)
+    monkeypatch.setattr(cluster, "out_of_models", lambda *_: False)
     assert group()["llm"] == int(same)
     with db() as conn:
         row = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE undecided) AS open, "
@@ -371,7 +371,7 @@ NO = {**YES, "same_event": False}
 def two_stories(add_item, monkeypatch):
     """Two outlets led with different parts of one statement, and the judge kept them apart."""
     monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
-    monkeypatch.setattr(cluster, "out_of_models", lambda: False)
+    monkeypatch.setattr(cluster, "out_of_models", lambda *_: False)
     monkeypatch.setattr(cluster, "call_json", lambda *_a: NO)
     add_item("Capital", A)
     add_item("Fortune", B)
@@ -477,3 +477,55 @@ def test_how_each_outlet_tells_it(db, client, add_item, monkeypatch, lines, wron
     assert summarise_with(monkeypatch, draft, {**GOOD, "wrong_coverage": wrong})["ok"] == 1
     story = client.get("/api/v1/clusters/1").json()
     assert [c["item_id"] for c in story["coverage"]] == shown
+
+
+def test_threads_that_start_together_share_one_client(monkeypatch):
+    """Live mistake: each made its own, and the spare ones closed in the middle of a call."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.pipeline import llm
+
+    made = []
+
+    def slow(**_):
+        time.sleep(0.05)
+        made.append(1)
+        return object()
+
+    monkeypatch.setattr(llm.genai, "Client", slow)
+    llm._new_client.cache_clear()
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            clients = set(pool.map(lambda _: llm._client(), range(4)))
+    finally:
+        llm._new_client.cache_clear()
+    assert len(clients) == len(made) == 1
+
+
+def test_the_weakest_model_never_judges_stories(db, monkeypatch):
+    """Live mistake: it joined 6 of 18 pairs of different events. No answer is better."""
+    import time
+
+    from app.config import get_settings
+    from app.pipeline import llm
+
+    weak = "gemini-3.1-flash-lite"
+    asked = []
+
+    def busy(model, **_):
+        asked.append(model)
+        raise llm.httpx.ReadTimeout("slow")
+
+    client = type("C", (), {"models": type("M", (), {"generate_content": staticmethod(busy)})})
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    monkeypatch.setattr(llm, "_busy_until", {})
+    for name, value in {"llm_enabled": True, "gemini_api_key": "x", "llm_model": "main",
+                        "llm_backup_model": weak, "llm_reader_model": ""}.items():
+        monkeypatch.setattr(get_settings(), name, value)
+    for purpose in ("same_story", "summarize"):
+        with pytest.raises(AIUnavailable):
+            llm.call_json(purpose, "s", "u", {})
+    assert asked == ["main", "main", weak]
+    llm._busy_until["main"] = time.monotonic() + 60
+    assert llm.out_of_models("same_story") and not llm.out_of_models()

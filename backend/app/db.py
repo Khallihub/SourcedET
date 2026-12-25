@@ -73,6 +73,7 @@ ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_en text; -- where outlets d
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS differs_am text;
 -- What each outlet leads with: [{"item_id": 1, "en": "...", "am": "..."}], one line per outlet.
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS coverage jsonb;
+ALTER TABLE stories ADD COLUMN IF NOT EXISTS tone jsonb;  -- pipeline/tone.py; NULL = not read yet
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false; -- by an admin
 -- Different views on disputed stories (pipeline/views.py):
 ALTER TABLE stories ADD COLUMN IF NOT EXISTS search_en text;

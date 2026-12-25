@@ -42,6 +42,7 @@ class RuntimeSettings(BaseModel):
     source_quiet_hours: int = Field(48, ge=1, le=720)
     show_images: bool = True
     show_views: bool = True  # look for and show different views on disputed stories
+    show_tone: bool = True  # positive or negative coverage, and loaded words, per report
     topics: list[str] = Field(default_factory=lambda: list(TOPICS))  # shown, in this order
     blocked_words: list[Word] = Field(default_factory=list, max_length=200)
 
