@@ -70,6 +70,7 @@ export type Settings = {
   plus_price_birr: number;
   show_images: boolean;
   show_views: boolean;
+  show_tone: boolean;
   sim_ask_llm: number;
   sim_auto_merge: number;
   cluster_window_hours: number;

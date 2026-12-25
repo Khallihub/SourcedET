@@ -63,6 +63,7 @@ DRAFT = {
     "title_en": "T", "title_am": "ር", "summary_en": "S", "summary_am": "ማ",
     "differs_en": "", "differs_am": "",
     "topic": "other", "is_news": True, "disputed": False, "search_en": "rate", "search_am": "ወለድ",
+    "coverage": [],
 }
 
 
@@ -78,7 +79,7 @@ def summarise_with(monkeypatch, draft, check=None):
     return summarize.run_summaries()
 
 
-GOOD = {"faithful": True, "unsupported_claims": []}
+GOOD = {"faithful": True, "unsupported_claims": [], "wrong_coverage": []}
 
 
 @pytest.mark.parametrize(
@@ -314,12 +315,12 @@ def test_what_the_ai_could_not_judge_is_judged_later(db, add_item, monkeypatch, 
         return {"same_event": same, "confidence": "high", "reason": ""}
 
     monkeypatch.setattr(cluster, "call_json", fake)
-    monkeypatch.setattr(cluster, "out_of_models", lambda: True)
+    monkeypatch.setattr(cluster, "out_of_models", lambda *_: True)
     monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
     add_item("Capital", A)
     add_item("Fortune", B)
     assert group()["seed"] == 2  # both are in the feed meanwhile
-    monkeypatch.setattr(cluster, "out_of_models", lambda: False)
+    monkeypatch.setattr(cluster, "out_of_models", lambda *_: False)
     assert group()["llm"] == int(same)
     with db() as conn:
         row = conn.execute("SELECT count(*) AS n, count(*) FILTER (WHERE undecided) AS open, "
@@ -359,4 +360,172 @@ def test_a_busy_judge_is_asked_again(db, monkeypatch):
     monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
     monkeypatch.setattr(cluster, "RETRY_SECONDS", (0,))
     item = {"lang": "en", "published_at": "now", "title": "t", "excerpt": ""}
-    assert cluster.judge_same_story(item, item) is True
+    assert cluster.judge_same_story([item], [item]) is True
+
+
+YES = {"same_event": True, "confidence": "high", "reason": ""}
+NO = {**YES, "same_event": False}
+
+
+@pytest.fixture
+def two_stories(add_item, monkeypatch):
+    """Two outlets led with different parts of one statement, and the judge kept them apart."""
+    monkeypatch.setattr(cluster, "ai_off_reason", lambda: None)
+    monkeypatch.setattr(cluster, "out_of_models", lambda *_: False)
+    monkeypatch.setattr(cluster, "call_json", lambda *_a: NO)
+    add_item("Capital", A)
+    add_item("Fortune", B)
+    assert group()["seed"] == 2
+    return monkeypatch
+
+
+def judge(monkeypatch, answer):
+    asked = []
+    monkeypatch.setattr(cluster, "call_json", lambda *a: asked.append(a[2]) or answer)
+    return asked
+
+
+def test_stories_that_turn_out_to_be_one_are_joined(db, client, add_item, two_stories):
+    asked = judge(two_stories, YES)
+    assert cluster.run_joining() == 0 and not asked  # compared a moment ago: not asked again
+    with db() as conn:
+        conn.execute("DELETE FROM story_pairs")
+    assert cluster.run_joining() == 1
+    assert A in asked[0] and B in asked[0]
+    story = client.get("/api/v1/clusters/1").json()
+    assert {i["source"] for i in story["items"]} == {"Capital", "Fortune"}
+    assert client.get("/api/v1/clusters/2").json() == story  # a shared link still opens it
+    assert [s["reports"] for s in client.get("/api/v1/feed").json()["stories"]] == [2]
+
+
+def test_stories_that_grew_are_compared_again(db, add_item, two_stories):
+    judge(two_stories, YES)
+    add_item("Fana", A + " today")  # joins the first story, now 3 reports: not yet double
+    add_item("Shega", A + " now")
+    group()
+    assert cluster.run_joining() == 1
+    with db() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM stories").fetchone()["n"] == 1
+
+
+def test_a_split_by_an_admin_is_never_undone(db, client, add_item, two_stories):
+    judge(two_stories, YES)
+    with db() as conn:
+        conn.execute("DELETE FROM story_pairs")
+    assert cluster.run_joining() == 1
+    admin = {"X-Admin-Secret": "test-secret-long-enough"}
+    assert client.post("/api/v1/admin/stories/1/split/2", headers=admin).status_code == 201
+    with db() as conn:
+        conn.execute("UPDATE story_items SET undecided=true")
+    group()
+    assert cluster.run_joining() == 0
+    with db() as conn:
+        assert conn.execute("SELECT count(*) AS n FROM stories").fetchone()["n"] == 2
+
+
+def test_stories_stay_apart_when_the_judge_cannot_be_asked(db, two_stories):
+    with db() as conn:
+        conn.execute("DELETE FROM story_pairs")
+
+    def offline(*_a):
+        raise AIUnavailable("offline")
+
+    two_stories.setattr(cluster, "call_json", offline)
+    two_stories.setattr(cluster, "RETRY_SECONDS", ())
+    assert cluster.run_joining() == 0
+    with db() as conn:  # not remembered as different, so it is asked again
+        assert conn.execute("SELECT count(*) AS n FROM story_pairs").fetchone()["n"] == 0
+
+
+def test_approved_views_survive_a_join(db, two_stories):
+    judge(two_stories, YES)
+    with db() as conn:
+        conn.execute("DELETE FROM story_pairs")
+        conn.execute(
+            """INSERT INTO story_views (story_id, position, holder_group, stance, holder_en,
+                   holder_am, view_en, view_am, publisher, kind, title, url, published_at, approved)
+               VALUES (2, 0, 'other', 'mixed', 'x', 'x', 'x', 'x', 'x', 'local', 'x', 'x', now(),
+                       true)"""
+        )
+    assert cluster.run_joining() == 1
+    with db() as conn:
+        assert conn.execute("SELECT id FROM stories").fetchone()["id"] == 2
+        assert conn.execute("SELECT count(*) AS n FROM story_views").fetchone()["n"] == 1
+
+
+def line(item_id, en="Leads with the price", am="ዋጋውን ያስቀድማል"):
+    return {"item_id": item_id, "focus_en": en, "focus_am": am}
+
+
+@pytest.mark.parametrize(
+    ("lines", "wrong", "shown"),
+    [
+        ([line(1), line(2)], [], [1, 2]),
+        ([line(1), line(1), line(2)], [], [1, 2]),  # one line per outlet
+        ([line(1)], [], []),  # one outlet alone shows no contrast
+        ([line(1), line(9)], [], []),  # a report that does not exist
+        ([line(1), line(2, am="In English")], [], []),
+        ([line(1), line(2)], [2], []),  # the checker does not find it in the report
+    ],
+)
+def test_how_each_outlet_tells_it(db, client, add_item, monkeypatch, lines, wrong, shown):
+    add_item("Capital", A)
+    add_item("Fortune", A + " today")
+    group()
+    draft = {**DRAFT, "cited_item_ids": [1], "coverage": lines}
+    # A bad line is dropped without losing the summary.
+    assert summarise_with(monkeypatch, draft, {**GOOD, "wrong_coverage": wrong})["ok"] == 1
+    story = client.get("/api/v1/clusters/1").json()
+    assert [c["item_id"] for c in story["coverage"]] == shown
+
+
+def test_threads_that_start_together_share_one_client(monkeypatch):
+    """Live mistake: each made its own, and the spare ones closed in the middle of a call."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.pipeline import llm
+
+    made = []
+
+    def slow(**_):
+        time.sleep(0.05)
+        made.append(1)
+        return object()
+
+    monkeypatch.setattr(llm.genai, "Client", slow)
+    llm._new_client.cache_clear()
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            clients = set(pool.map(lambda _: llm._client(), range(4)))
+    finally:
+        llm._new_client.cache_clear()
+    assert len(clients) == len(made) == 1
+
+
+def test_the_weakest_model_never_judges_stories(db, monkeypatch):
+    """Live mistake: it joined 6 of 18 pairs of different events. No answer is better."""
+    import time
+
+    from app.config import get_settings
+    from app.pipeline import llm
+
+    weak = "gemini-3.1-flash-lite"
+    asked = []
+
+    def busy(model, **_):
+        asked.append(model)
+        raise llm.httpx.ReadTimeout("slow")
+
+    client = type("C", (), {"models": type("M", (), {"generate_content": staticmethod(busy)})})
+    monkeypatch.setattr(llm, "_client", lambda: client)
+    monkeypatch.setattr(llm, "_busy_until", {})
+    for name, value in {"llm_enabled": True, "gemini_api_key": "x", "llm_model": "main",
+                        "llm_backup_model": weak, "llm_reader_model": ""}.items():
+        monkeypatch.setattr(get_settings(), name, value)
+    for purpose in ("same_story", "summarize"):
+        with pytest.raises(AIUnavailable):
+            llm.call_json(purpose, "s", "u", {})
+    assert asked == ["main", "main", weak]
+    llm._busy_until["main"] = time.monotonic() + 60
+    assert llm.out_of_models("same_story") and not llm.out_of_models()

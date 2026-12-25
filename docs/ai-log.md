@@ -86,3 +86,35 @@ Premium. The bot's address (`@ZenaPulseBot`) and the code's own names (`plan='pl
 **What a first reader told us (25 Dec).** They liked the app but did not see why Ask refused a general
 question. We kept the limit, because every answer needs a source, and changed the words: the box now asks
 for questions about the news, and a refusal says why and points to questions that work.
+
+**One statement, three stories (25 Dec).** Six outlets reported the Prime Minister's statement on Sudan, each
+leading with another part: the warning to the RSF, the ban on attacks, the offer to host talks. A
+replay on 161 real reports from three days, with a judge that is always right, still gave three stories. The
+cause was our code, not the AI: a report was compared with its 3 closest stories only, while reports of
+this statement stood as far as place 21 from each other, and two existing stories were never compared.
+Now a report meets 5 stories, the judge sees up to 4 reports of each, and close stories are compared
+with each other (`run_joining`). The same replay gives one story with all six. One of three automatic
+joins was wrong (the next day's fighting, 0.72), so joining without the judge now needs 0.80.
+
+**Prompts v9.** One statement is one thing, whichever part an outlet leads with; an answer to it or a later
+event is its own story. Summaries of several outlets also get one line per outlet on what it leads with,
+shown as "How each outlet tells it". The checker reads each line, and a wrong one is dropped alone.
+In the first test with the real model it wrote lines for 2 of 6 outlets; now it must for each.
+
+**The judge, with real Gemini.** Claude first tested pairs of its own choice, saw no wrong join and said so. A
+full run on 26 Sudan reports then joined Egypt's accusation and a UN warning with the Prime Minister's
+statement, and still split that statement in three. The main model was busy, and on 30 hand-labelled pairs
+the last backup, `gemini-3.1-flash-lite`, made 6 wrong joins of 18; `gemini-3.5-flash-lite` made none. The
+judge now names both events before it decides (2 of 18), and the weakest model never judges: with no
+other model free, the question waits (`NOT_FOR` in `llm.py`). The same full run then put all six reports
+in one story. Two related reports joined it too (a Saudi call and Sudan's reply), so read groups by hand.
+
+**Prompts v10: tone of the coverage.** Share of positive, neutral and negative reports, and loaded words in
+the outlet's own voice (`pipeline/tone.py`). We do not give outlets a bias score: we read only a headline and
+an excerpt, so a score would claim more than we know. A label needs two AI readings that agree, and words
+that plain code finds in the report. On 8 reports we wrote and labelled ourselves (Amharic and English), all
+right in 3 of 3 runs; they were clear cases. The six real Sudan reports were neutral in every run.
+No person approves this section, so read the first ones. **Settings** can switch it off.
+
+**An old fault the real run showed.** Threads that made the first AI call together each built a Gemini client,
+and the spare ones closed in the middle of a call. It looked like "AI unavailable". Now they share one.

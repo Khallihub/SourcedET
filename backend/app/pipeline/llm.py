@@ -29,8 +29,18 @@ class AIUnavailable(Exception):
     """No answer: switched off, no credentials, network, rate limit or server error."""
 
 
-@lru_cache
+_making_client = threading.Lock()
+
+
 def _client() -> genai.Client:
+    # lru_cache alone lets threads that start together each make one. The spare ones close
+    # themselves while still in use.
+    with _making_client:
+        return _new_client()
+
+
+@lru_cache
+def _new_client() -> genai.Client:
     return genai.Client(
         api_key=get_settings().gemini_api_key,
         http_options=types.HttpOptions(
@@ -48,6 +58,10 @@ PRICES = {
     "gemini-4-carbon": (4, 20),
 }
 DEAREST = max(PRICES.values())
+
+# Too weak for a purpose, measured in docs/ai-log.md. A wrong join stays until a person splits it,
+# while a question without an answer is asked again later.
+NOT_FOR = {"same_story": {"gemini-3.1-flash-lite"}}
 
 BUSY_SECONDS = 120  # after a busy answer, go straight to the backup model for this long
 USED_UP_SECONDS = 600  # a used-up day is tried again this often, so new credit is noticed soon
@@ -142,10 +156,9 @@ def call_json(
         max_output_tokens=max_tokens,  # thinking counts towards this too
         thinking_config=types.ThinkingConfig(thinking_level=s.llm_effort.upper()),
     )
-    models = [s.llm_model, *(m.strip() for m in s.llm_backup_model.split(","))]
-    if not wait:
-        models.append(s.llm_reader_model)
-    models = [m for m in dict.fromkeys(models) if m]
+    models = _background_models(purpose)
+    if not wait and s.llm_reader_model:
+        models = list(dict.fromkeys([*models, s.llm_reader_model]))
     models = [m for m in models if time.monotonic() >= _busy_until.get(m, 0)]
     if not models:
         raise AIUnavailable("every model is busy or used up for now")
@@ -177,11 +190,15 @@ def _used_up(exc: Exception) -> bool:
     return isinstance(exc, errors.APIError) and exc.code == 429 and "PerDay" in str(exc)
 
 
-def out_of_models() -> bool:
-    """True while background work has no model left, so waiting a minute would not help."""
+def _background_models(purpose: str = "") -> list[str]:
     s = get_settings()
-    models = [m.strip() for m in f"{s.llm_model},{s.llm_backup_model}".split(",") if m.strip()]
-    return all(time.monotonic() < _busy_until.get(m, 0) for m in models)
+    models = [m.strip() for m in f"{s.llm_model},{s.llm_backup_model}".split(",")]
+    return [m for m in dict.fromkeys(models) if m and m not in NOT_FOR.get(purpose, ())]
+
+
+def out_of_models(purpose: str = "") -> bool:
+    """True while background work has no model left, so waiting a minute would not help."""
+    return all(time.monotonic() < _busy_until.get(m, 0) for m in _background_models(purpose))
 
 
 def _busy(exc: Exception) -> bool:

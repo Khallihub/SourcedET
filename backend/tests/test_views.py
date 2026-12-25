@@ -204,7 +204,7 @@ def test_only_disputed_stories_are_searched(db, add_item, stories, monkeypatch, 
     stories()
     draft = {"title_en": "T", "title_am": "ር", "summary_en": "S", "summary_am": "ማ",
              "differs_en": "", "differs_am": "", "topic": "other", "is_news": True,
-             "disputed": disputed, "search_en": "constitution", "search_am": "ሕገ",
+             "disputed": disputed, "search_en": "constitution", "search_am": "ሕገ", "coverage": [],
              "cited_item_ids": [1]}
     good = {"faithful": True, "unsupported_claims": []}
     monkeypatch.setattr(summarize, "ai_off_reason", lambda: None)

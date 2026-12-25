@@ -26,11 +26,17 @@ VIEWS_AGAIN_HOURS = 6
 WORKERS = 4
 
 
-def _story_items(conn, story_id: int) -> list[dict]:
+def story_items(conn, story_id: int) -> list[dict]:
     return conn.execute(
-        """SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, s.publisher AS source_name
-           FROM story_items si JOIN items i ON i.id=si.item_id JOIN sources s ON s.id=i.source_id
-           WHERE si.story_id=%s ORDER BY i.published_at LIMIT %s""",
+        """SELECT * FROM (
+               SELECT i.id, i.title, i.excerpt, i.lang, i.published_at, s.publisher AS source_name
+               FROM story_items si JOIN items i ON i.id=si.item_id
+               JOIN sources s ON s.id=i.source_id
+               WHERE si.story_id=%s  -- every outlet's first report before anyone's second
+               ORDER BY row_number() OVER (PARTITION BY s.publisher ORDER BY i.published_at, i.id),
+                        i.published_at
+               LIMIT %s) chosen
+           ORDER BY published_at""",
         (story_id, MAX_ITEMS_PER_STORY),
     ).fetchall()
 
@@ -53,9 +59,22 @@ def wrong_language(texts: dict, material: str) -> str | None:
     return None
 
 
+def _usable_coverage(lines: list[dict], outlets: dict[int, str], material: str) -> list[dict]:
+    """One line per outlet, in both languages. A bad line is dropped, not the whole summary."""
+    first = {}
+    for line in lines:
+        texts = {"en": line["focus_en"].strip(), "am": line["focus_am"].strip()}
+        if line["item_id"] in outlets and all(
+            text and not language_problem(text, lang, material) for lang, text in texts.items()
+        ):
+            first.setdefault(outlets[line["item_id"]], line)
+    return list(first.values()) if len(first) > 1 else []  # one outlet alone shows no contrast
+
+
 def _problem(draft: dict, items: list[dict], source_block: str) -> tuple[str, dict, str] | None:
     """What is wrong with a draft: the stage that found it, what to log, and what to tell the
-    writer. None when it may be shown. Also empties a "difference" that is not a real one."""
+    writer. None when it may be shown. Also empties a "difference" that is not a real one, and
+    drops the coverage lines that do not hold."""
     if problem := wrong_language(draft, source_block):
         return "summarize", {"problem": problem}, (
             "Write every _en field fully in English and every _am field fully in Amharic, "
@@ -69,6 +88,11 @@ def _problem(draft: dict, items: list[dict], source_block: str) -> tuple[str, di
     # A difference needs two outlets, and must be readable in both languages.
     if len({outlets[i] for i in differs}) < 2 or not (draft["differs_en"] and draft["differs_am"]):
         draft.update(differs_en="", differs_am="")
+    draft["coverage"] = _usable_coverage(draft["coverage"], outlets, source_block)
+    coverage = "\n".join(
+        f'<line item_id="{c["item_id"]}">{escape(c["focus_en"])}\n{escape(c["focus_am"])}</line>'
+        for c in draft["coverage"]
+    )
 
     check = call_json(
         "faithfulness",
@@ -77,12 +101,14 @@ def _problem(draft: dict, items: list[dict], source_block: str) -> tuple[str, di
         f"<title_am>{draft['title_am']}</title_am>\n<summary_en>{draft['summary_en']}</summary_en>\n"
         f"<summary_am>{draft['summary_am']}</summary_am>\n"
         f"<differs_en>{draft['differs_en']}</differs_en>\n"
-        f"<differs_am>{draft['differs_am']}</differs_am>",
+        f"<differs_am>{draft['differs_am']}</differs_am>\n<coverage>{coverage}</coverage>",
         prompts.FAITHFULNESS_SCHEMA,
     )
     if check is None:
         return "faithfulness", {"problem": "the check gave no usable answer"}, ""
     if check["faithful"] and not check["unsupported_claims"]:
+        right = [c for c in draft["coverage"] if c["item_id"] not in check["wrong_coverage"]]
+        draft["coverage"] = right if len(right) > 1 else []
         return None
     claims = check["unsupported_claims"]
     return "faithfulness", {"unsupported_claims": claims}, (
@@ -118,7 +144,7 @@ def summarize_story(items: list[dict], story_id: int | None = None) -> dict | No
 
 def _process(story: dict) -> str:
     with session() as conn:
-        items = _story_items(conn, story["id"])
+        items = story_items(conn, story["id"])
     try:
         result = summarize_story(items, story["id"])
     except AIUnavailable:
@@ -133,6 +159,8 @@ def _process(story: dict) -> str:
         "am": result["summary_am"] if result else None,
         "differs_en": (result["differs_en"] or None) if result else None,
         "differs_am": (result["differs_am"] or None) if result else None,
+        "coverage": Jsonb([{"item_id": c["item_id"], "en": c["focus_en"], "am": c["focus_am"]}
+                           for c in result["coverage"]]) if result else None,
         "topic": result["topic"] if result else None,
         "is_news": result["is_news"] if result else True,
         "disputed": bool(result and result["is_news"] and result["disputed"]),
@@ -147,7 +175,7 @@ def _process(story: dict) -> str:
             """UPDATE stories SET title_en=%(title_en)s, title_am=%(title_am)s,
                       summary_en=%(en)s, summary_am=%(am)s, topic=%(topic)s,
                       differs_en=%(differs_en)s, differs_am=%(differs_am)s,
-                      is_news=%(is_news)s, summary_status=%(status)s,
+                      coverage=%(coverage)s, is_news=%(is_news)s, summary_status=%(status)s,
                       search_en=coalesce(%(search_en)s, search_en),
                       search_am=coalesce(%(search_am)s, search_am),
                       views_status = CASE

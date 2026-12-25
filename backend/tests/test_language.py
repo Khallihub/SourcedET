@@ -57,7 +57,7 @@ def test_an_answer_in_the_wrong_language_gets_one_more_try(
 def test_a_summary_in_the_wrong_language_is_never_shown(db, monkeypatch, second, shown):
     draft = {"title_en": "Rate rises", "title_am": "ወለድ ጨመረ", "summary_en": "It rose.",
              "differs_en": "", "differs_am": "", "topic": "banking", "is_news": True,
-             "cited_item_ids": [1]}
+             "coverage": [], "cited_item_ids": [1]}
     replies = [{**draft, "summary_am": "It rose."}, {**draft, "summary_am": second}]
 
     def fake(purpose, *_a, **_k):

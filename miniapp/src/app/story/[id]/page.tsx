@@ -5,12 +5,14 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { AskSheet } from "@/components/AskSheet";
 import { Cited } from "@/components/Cited";
+import { Coverage } from "@/components/Coverage";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Icon } from "@/components/Icon";
 import { Notice } from "@/components/Notice";
 import { OutletMark } from "@/components/OutletMark";
 import { Photo } from "@/components/Photo";
 import { SourceLink } from "@/components/SourceLink";
+import { Tone } from "@/components/Tone";
 import { Views } from "@/components/Views";
 import { ApiError, getConfig, getStory, type StoryDetail } from "@/lib/api";
 import { timeAgo, timeSpan, TOPIC_COLORS, TOPICS, useLanguage } from "@/lib/i18n";
@@ -189,6 +191,8 @@ export default function StoryPage() {
               ) : (
                 <p className="text-sm text-muted">{t.noSummary}</p>
               )}
+              <Coverage lines={story.coverage} items={items} />
+              <Tone tone={story.tone} items={items} />
               <Views views={story.views} />
               <h2 className="section">{t.sources}</h2>
               <ul className="sources">
