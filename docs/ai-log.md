@@ -82,3 +82,7 @@ objections and one more try, which must pass every check again.
 
 **A new name (25 Dec).** ZenaPulse is now **Zena Plus**. The paid plan was called Plus, so it is now
 Premium. The bot's address (`@ZenaPulseBot`) and the code's own names (`plan='plus'`) stay as they were.
+
+**What a first reader told us (25 Dec).** They liked the app but did not see why Ask refused a general
+question. We kept the limit, because every answer needs a source, and changed the words: the box now asks
+for questions about the news, and a refusal says why and points to questions that work.
